@@ -2249,6 +2249,7 @@ type
     //Trava de reentrância: a sincronização grava na liturgia, e gravar na
     //liturgia chama a sincronização.
     sincronizandoAvulsa: Boolean;
+    avisouFalhaAvulsa: Boolean;
     //Pedido de sincronização já postado e ainda não atendido. É o que
     //junta as gravações de uma ação numa regravação só do pacote.
     avulsaPendente: Boolean;
@@ -18155,9 +18156,38 @@ begin
       nomes.Free;
       lit.Free;
     end;
+
+    //Chegou aqui: gravou. Um aviso anterior deixa de valer, senão uma falha
+    //passageira calaria todos os avisos pelo resto da sessão.
+    avisouFalhaAvulsa := False;
   except
     on E: Exception do
+    begin
       gravaLog('sincronizaAvulsaNoPacote: ' + E.ClassName + ' - ' + E.Message);
+
+      //O gravaLog só persiste em modo desenvolvedor, então para o operador
+      //falhar em gravar o pacote era indistinguível de ter gravado -- e ele
+      //seguia montando o culto numa guia cujo conteúdo não estava sendo
+      //guardado. Agora avisa.
+      //
+      //UMA vez por sessão, não uma por alteração: esta rotina roda a cada
+      //mexida na liturgia, e uma causa que não passa (pasta sem permissão,
+      //disco cheio, pacote aberto por outro programa) renderia uma caixa por
+      //clique, o que faria o operador aprender a fechar sem ler.
+      if not avisouFalhaAvulsa then
+      begin
+        avisouFalhaAvulsa := True;
+
+        Application.MessageBox(PChar(
+          'Não foi possível guardar a liturgia avulsa no arquivo.' + #13#10 +
+          #13#10 +
+          'O que você alterar nela agora pode não aparecer na próxima vez ' +
+          'que o programa abrir. O arquivo é:' + #13#10 +
+          pacoteAvulsaAtivo + #13#10 + #13#10 +
+          'Detalhe técnico: ' + E.Message),
+          TITULO, mb_ok + mb_iconwarning);
+      end;
+    end;
   end;
 
   sincronizandoAvulsa := False;
