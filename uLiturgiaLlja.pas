@@ -165,16 +165,46 @@ begin
   Result := ExtractFileName(caminho);
 end;
 
-procedure gravaBytes(const caminho: string; const dados: TBytes);
+//Grava uma entrada do pacote EM FLUXO, sem carregar ela inteira na memoria.
+//
+//O caminho obvio seria zip.Read(nome, dados: TBytes) seguido de gravar os
+//bytes, e era o que estava aqui. Mas o LouvorJA e Win32, e uma alocacao unica
+//desse tamanho tem teto: medido num console VAZIO (melhor caso possivel, sem
+//VCL, sem BASS, sem banco), 288 MB aloca e 320 MB levanta EOutOfMemory. Ou
+//seja: video de culto um pouco grande NAO PODIA SER EXTRAIDO -- e a falha
+//deixava a extracao pela metade, que e justamente o estado de onde o programa
+//remonta o pacote, perdendo o arquivo de verdade.
+//
+//O tamanho vem do DIRETORIO CENTRAL (zip.FileInfo), nunca do cabecalho local
+//devolvido aqui: entrada gravada com descritor de dados traz zeros no local, e
+//e por isso que o proprio TZipFile.Extract da RTL le o tamanho da outra ponta.
+//
+//PORTE: TZipFile e da RTL do Delphi; no FPC o equivalente da unit zipper tem o
+//mesmo par (stream de descompressao mais tamanho pelo diretorio central).
+procedure gravaDoStream(zip: TZipFile; indice: Integer; const caminho: string);
 var
-  fs: TFileStream;
+  entrada: TStream;
+  cabecalho: TZipHeader;
+  destino: TFileStream;
+  tamanho: Int64;
 begin
-  fs := TFileStream.Create(caminho, fmCreate);
+  tamanho := zip.FileInfo[indice].UncompressedSize;
+
+  zip.Read(indice, entrada, cabecalho);
   try
-    if (Length(dados) > 0) then
-      fs.WriteBuffer(dados[0], Length(dados));
+    destino := TFileStream.Create(caminho, fmCreate);
+    try
+      //CopyFrom COM contagem usa buffer proprio de 60 KB, entao a memoria nao
+      //depende do tamanho do arquivo. Com contagem ZERO ele copiaria o stream
+      //inteiro, o que aqui estaria errado -- dai a guarda do tamanho.
+      if (tamanho > 0) then
+        destino.CopyFrom(entrada, tamanho);
+    finally
+      destino.Free;
+    end;
   finally
-    fs.Free;
+    //Quem pede o stream e quem libera: e o que o Extract da RTL faz.
+    entrada.Free;
   end;
 end;
 
@@ -260,20 +290,21 @@ begin
             'Este arquivo de liturgia tem uma entrada com caminho inválido (' +
             nome + ') e não pode ser aberto.');
 
-        zip.Read(nome, dados);
-
         //O manifesto fica so em memoria: no disco ele nao serve para nada e
-        //poderia ser confundido com o liturgia.json do programa.
+        //poderia ser confundido com o liturgia.json do programa. Ele e o unico
+        //que ainda e lido de uma vez, porque e pequeno por construcao.
         if SameText(comBarraNormal(nome), MANIFESTO_LLJA) or
            SameText(comBarraNormal(nome), MANIFESTO_LLJA_ALT) then
         begin
+          zip.Read(i, dados);
           manifesto := textoUtf8(dados);
           Continue;
         end;
 
+        //Arquivo vai EM FLUXO: ver o porque no cabecalho do gravaDoStream.
         alvo := base + caminhoLocal(nome);
         ForceDirectories(ExtractFilePath(alvo));
-        gravaBytes(alvo, dados);
+        gravaDoStream(zip, i, alvo);
       end;
     finally
       zip.Close;
