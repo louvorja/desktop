@@ -17949,7 +17949,27 @@ end;
 procedure TfmIndex.encerraSincronizaAvulsa;
 begin
   if not avulsaPendente then
+  begin
+    //Nada pendente, mas o arquivo pode ter sido EDITADO na pasta: quem
+    //abre o .pptx da Avulsa, edita e salva não mexe na liturgia, então
+    //ninguém pediu a regravação -- e o RecursiveDelete(dir_temp) do
+    //FormDestroy roda em seguida, levando a edição com ele.
+    //
+    //Esta é a última hora de guardar. A pergunta é barata (compara
+    //tamanho) e só vale a pena aqui: durante a sessão o arquivo pode
+    //estar aberto no editor e ser salvo várias vezes.
+    try
+      if FileExists(pacoteAvulsaAtivo) and
+         pastaDifereDoPacote(pacoteAvulsaAtivo, pastaExtracaoAvulsa) then
+        sincronizaAvulsaNoPacote(False);
+    except
+      on E: Exception do
+        gravaLog('encerraSincronizaAvulsa: ' + E.ClassName + ' - ' +
+                 E.Message);
+    end;
+
     Exit;
+  end;
 
   avulsaPendente := False;
 

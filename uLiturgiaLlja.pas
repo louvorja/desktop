@@ -73,6 +73,18 @@ function abreLlja(const origem, pastaDestino: string): string;
 function repoeDoPacote(const origem, pastaDestino: string;
   nomes: TStrings): Integer;
 
+//Algum arquivo da pasta de extracao difere do que esta no pacote?
+//
+//Serve para o caso do arquivo EDITADO: quem abre o .pptx da Avulsa,
+//edita e salva nao mexe na liturgia, entao nada pedia a regravacao do
+//pacote -- e o dir_temp e apagado ao fechar o programa, levando a edicao.
+//
+//Compara TAMANHO, e so. Data nao serve: a extracao grava o arquivo agora,
+//nao com a data que o zip guardou, entao a data sempre diferiria. Edicao
+//que deixe o arquivo do mesmo tamanho exato passa batido, e e o preco de
+//uma pergunta que roda ao fechar e tem de ser barata.
+function pastaDifereDoPacote(const origem, pastaDestino: string): Boolean;
+
 //Resolve o dir de um item do pacote para caminho absoluto dentro de
 //pastaLiturgia. Devolve vazio quando o caminho escapa dela.
 function resolveDirDoPacote(const pastaLiturgia, dir: string): string;
@@ -397,6 +409,64 @@ begin
         ForceDirectories(ExtractFilePath(alvo));
         gravaDoStream(zip, i, alvo);
         Inc(Result);
+      end;
+    finally
+      zip.Close;
+    end;
+  finally
+    zip.Free;
+  end;
+end;
+
+function pastaDifereDoPacote(const origem, pastaDestino: string): Boolean;
+var
+  zip: TZipFile;
+  j: Integer;
+  pasta: string;
+  achou: Boolean;
+  f: TSearchRec;
+begin
+  Result := False;
+
+  pasta := IncludeTrailingPathDelimiter(
+             IncludeTrailingPathDelimiter(pastaDestino) +
+             PASTA_ARQUIVOS_LLJA);
+
+  if not DirectoryExists(pasta) or not FileExists(origem) then
+    Exit;
+
+  zip := TZipFile.Create;
+  try
+    zip.Open(origem, zmRead);
+    try
+      if FindFirst(pasta + '*', faAnyFile, f) = 0 then
+      try
+        repeat
+          if (f.Attr and faDirectory) <> 0 then
+            Continue;
+
+          achou := False;
+
+          for j := 0 to zip.FileCount - 1 do
+            if SameText(ExtractFileName(caminhoLocal(zip.FileName[j])),
+                        f.Name) then
+            begin
+              achou := True;
+
+              if (zip.FileInfo[j].UncompressedSize <> f.Size) then
+                Exit(True);
+
+              Break;
+            end;
+
+          //Arquivo na pasta que o pacote nao tem: ou e novidade que
+          //ainda nao foi guardada, ou sobra que a faxina vai tirar. Nos
+          //dois casos regravar e o certo.
+          if not achou then
+            Exit(True);
+        until FindNext(f) <> 0;
+      finally
+        FindClose(f);
       end;
     finally
       zip.Close;
