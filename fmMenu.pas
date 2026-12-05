@@ -17781,7 +17781,7 @@ end;
 //que e substituido.
 procedure TfmIndex.carregaPacoteAvulsa(const origem: string; sessao: Boolean);
 var
-  alvo, texto, novoDir: string;
+  alvo, texto, novoDir, nomeNaPasta: string;
   col: TColecaoTroca;
   lit: TLiturgiaTroca;
   it: TItemTroca;
@@ -17826,7 +17826,27 @@ begin
         it := lit.item(i);
 
         if not SameText(it.valor('dir_info'), DIR_INFO_LOCAL) then
+        begin
+          //PERDA: item que NÃO vem como 'L' também pode apontar para dentro
+          //da pasta extraída -- pacote gravado pela versão antiga do
+          //sincronizaAvulsaNoPacote traz caminho absoluto do %TEMP% com
+          //dir_info 'E'. Sem contar esse nome em usados, a faxina logo
+          //abaixo apaga o arquivo que o item usa, marca sobrou e o pacote é
+          //regravado sem ele: a perda é completa, no carregamento seguinte,
+          //e não depende de falha nenhuma.
+          //
+          //A forma do item é consertada sozinha na regravação, que converte
+          //de volta para 'L' pelo nomeDentroDaPasta. Aqui basta não apagar.
+          nomeNaPasta := nomeDentroDaPasta(
+                           caminhoAbsolutoItemLiturgia(it.valor('dir'),
+                                                       it.valor('dir_info')),
+                           pastaArquivosAvulsa);
+
+          if (nomeNaPasta <> '') then
+            usados.Add(nomeNaPasta);
+
           Continue;
+        end;
 
         novoDir := resolveDirDoPacote(pastaExtracaoAvulsa, it.valor('dir'));
 
