@@ -54,6 +54,25 @@ procedure gravaLlja(const destino, jsonDoDia: string; nomes, origens: TStrings);
 //mensagem pronta quando o pacote deve ser recusado.
 function abreLlja(const origem, pastaDestino: string): string;
 
+//Repoe na pasta de extracao os arquivos que o pacote tem e a pasta nao.
+//Devolve quantos repos.
+//
+//EXISTE POR CAUSA DE UMA PERDA REAL, medida no pacote do usuario em
+//2026-12-05: a remontagem do .llja monta a lista de arquivos a partir da
+//PASTA DE EXTRACAO, entao pasta sem o arquivo produzia pacote sem o arquivo
+//-- e os 8,5 MB que estavam guardados foram embora. Repor antes de remontar
+//fecha isso.
+//
+//Repoe SO os nomes pedidos, nunca o pacote todo: quem chama passa os nomes
+//que os itens ainda citam. Repor tudo desfaria a faxina do carregamento, que
+//e o jeito sancionado de um arquivo sair do pacote.
+//
+//Nunca passa por cima do que ja esta na pasta: o que esta la e o que o
+//usuario tem agora, e pode ser mais novo que o do pacote. Nome que o pacote
+//tambem nao tem e ignorado -- ai o arquivo nao existe em lugar nenhum.
+function repoeDoPacote(const origem, pastaDestino: string;
+  nomes: TStrings): Integer;
+
 //Resolve o dir de um item do pacote para caminho absoluto dentro de
 //pastaLiturgia. Devolve vazio quando o caminho escapa dela.
 function resolveDirDoPacote(const pastaLiturgia, dir: string): string;
@@ -319,6 +338,72 @@ begin
       ' dentro dele.');
 
   Result := manifesto;
+end;
+
+function repoeDoPacote(const origem, pastaDestino: string;
+  nomes: TStrings): Integer;
+var
+  zip: TZipFile;
+  entradas: TArray<string>;
+  i, j: Integer;
+  nome, curto, alvo, base: string;
+  pedido: Boolean;
+begin
+  Result := 0;
+
+  if (nomes = nil) or (nomes.Count = 0) or not FileExists(origem) then
+    Exit;
+
+  base := IncludeTrailingPathDelimiter(pastaDestino);
+
+  zip := TZipFile.Create;
+  try
+    zip.Open(origem, zmRead);
+    try
+      entradas := zip.FileNames;
+
+      for i := 0 to High(entradas) do
+      begin
+        nome := entradas[i];
+
+        if ehPastaNoPacote(nome) or not nomeSeguroNoPacote(nome) then
+          Continue;
+
+        //O manifesto nunca vai para o disco -- ver abreLlja.
+        if SameText(comBarraNormal(nome), MANIFESTO_LLJA) or
+           SameText(comBarraNormal(nome), MANIFESTO_LLJA_ALT) then
+          Continue;
+
+        curto := ExtractFileName(caminhoLocal(nome));
+
+        //Comparacao sem caixa feita AQUI, e nao por nomes.IndexOf: assim a
+        //funcao nao depende de quem chama ter posto CaseSensitive em False.
+        pedido := False;
+        for j := 0 to nomes.Count - 1 do
+          if SameText(Trim(nomes[j]), curto) then
+          begin
+            pedido := True;
+            Break;
+          end;
+
+        if not pedido then
+          Continue;
+
+        alvo := base + caminhoLocal(nome);
+
+        if FileExists(alvo) then
+          Continue;
+
+        ForceDirectories(ExtractFilePath(alvo));
+        gravaDoStream(zip, i, alvo);
+        Inc(Result);
+      end;
+    finally
+      zip.Close;
+    end;
+  finally
+    zip.Free;
+  end;
 end;
 
 function resolveDirDoPacote(const pastaLiturgia, dir: string): string;

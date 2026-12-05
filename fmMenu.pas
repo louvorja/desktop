@@ -17948,7 +17948,7 @@ var
   doc: TMemIniFile;
   lit: TLiturgiaTroca;
   it: TItemTroca;
-  nomes, origens, jaUsados, redesenha: TStringList;
+  nomes, origens, jaUsados, redesenha, faltando: TStringList;
   extraidos: TStringDynArray;
   i: Integer;
   absoluto, nome, destino, temp, subitemNovo: string;
@@ -17977,13 +17977,57 @@ begin
     origens := TStringList.Create;
     jaUsados := TStringList.Create;
     redesenha := TStringList.Create;
+    faltando := TStringList.Create;
     try
       jaUsados.CaseSensitive := False;
+      faltando.CaseSensitive := False;
       ForceDirectories(pastaArquivosAvulsa);
+
+      //PERDA REAL, medida no pacote do usuário em 2026-12-05: a lista de
+      //arquivos do pacote novo sai da PASTA DE EXTRAÇÃO -- é o laço do
+      //TDirectory.GetFiles logo abaixo --, então pasta sem o arquivo
+      //produzia pacote sem o arquivo, e os 8,5 MB guardados foram embora.
+      //Antes de remontar, repõe do pacote ATUAL o que algum item ainda cita
+      //e falta na pasta.
+      //
+      //Repõe só o que os itens citam, nunca o pacote todo: a faxina do
+      //carregamento apaga da pasta justamente o que item nenhum usa, e repor
+      //tudo desfaria ela. A faxina é o jeito sancionado de um arquivo sair
+      //do pacote; pasta vazia por falha, não é.
+      for i := 0 to lit.itens.Count - 1 do
+      begin
+        it := lit.item(i);
+
+        if not SameText(it.valor('tipo'), 'arquivo') then
+          Continue;
+
+        absoluto := caminhoAbsolutoItemLiturgia(it.valor('dir'),
+                                                it.valor('dir_info'));
+        nome := nomeDentroDaPasta(absoluto, pastaArquivosAvulsa);
+
+        if (nome <> '') and not FileExists(absoluto) then
+          faltando.Add(nome);
+      end;
+
+      if (faltando.Count > 0) then
+      begin
+        //A pasta de destino é a RAIZ da extração, não a subpasta: o
+        //repoeDoPacote monta pastaDestino + "arquivos\nome", como o
+        //abreLlja. Passar a subpasta extrairia para arquivos\arquivos\ e a
+        //perda continuaria, com o repor devolvendo contagem positiva.
+        repoeDoPacote(pacoteAvulsaAtivo, pastaExtracaoAvulsa, faltando);
+      end;
 
       extraidos := TDirectory.GetFiles(pastaArquivosAvulsa);
       for i := Low(extraidos) to High(extraidos) do
         jaUsados.Add(ExtractFileName(extraidos[i]));
+
+      //Nome que o pacote também não tinha continua RESERVADO: sem isso um
+      //arquivo vindo de fora poderia receber esse mesmo nome e colidir com a
+      //referência que o manifesto ainda carrega.
+      for i := 0 to faltando.Count - 1 do
+        if (jaUsados.IndexOf(faltando[i]) < 0) then
+          jaUsados.Add(faltando[i]);
 
       for i := 0 to lit.itens.Count - 1 do
       begin
@@ -17995,7 +18039,7 @@ begin
         absoluto := caminhoAbsolutoItemLiturgia(it.valor('dir'),
                                                 it.valor('dir_info'));
 
-        if (absoluto = '') or not FileExists(absoluto) then
+        if (absoluto = '') then
           Continue;
 
         nome := nomeDentroDaPasta(absoluto, pastaArquivosAvulsa);
@@ -18003,6 +18047,17 @@ begin
         if (nome = '') then
         begin
           //Veio de fora: entra no pacote e o item passa a apontar para cá.
+          //Aqui o arquivo TEM de existir, porque não há como copiar o que
+          //não está lá -- e o item fica como está, apontando para fora.
+          //
+          //O item que JÁ É do pacote segue adiante mesmo com o arquivo
+          //faltando, e é essa a correção: antes ele caía no Continue e o
+          //manifesto era gravado com dir_info E e o caminho absoluto do
+          //%TEMP%, o que além de perder o arquivo deixava o .llja inútil em
+          //qualquer outra máquina.
+          if not FileExists(absoluto) then
+            Continue;
+
           nome := nomeLivreNoPacote(jaUsados, ExtractFileName(absoluto));
           destino := pastaArquivosAvulsa + nome;
 
@@ -18050,11 +18105,17 @@ begin
       temp := pacoteAvulsaAtivo + '.tmp';
       gravaLlja(temp, lit.comoJson(True), nomes, origens);
 
+      //SEM ramo de reserva. O que havia aqui apagava o pacote BOM e só
+      //então renomeava o temporário: um rename que falhasse deixava o
+      //operador sem nenhum dos dois. Falhando a troca, o pacote antigo
+      //continua valendo e o temporário é descartado -- perder a última
+      //alteração é muito melhor que perder o pacote.
       if not MoveFileEx(PChar(temp), PChar(pacoteAvulsaAtivo),
                         MOVEFILE_REPLACE_EXISTING) then
       begin
-        DeleteFile(PChar(pacoteAvulsaAtivo));
-        RenameFile(temp, pacoteAvulsaAtivo);
+        DeleteFile(PChar(temp));
+        raise Exception.Create('Não foi possível gravar o pacote da ' +
+          'liturgia avulsa. A última alteração não foi guardada.');
       end;
 
       //O item já foi desenhado antes desta sincronização -- o btAddClick
@@ -18067,6 +18128,7 @@ begin
           if Assigned(FindComponent(redesenha[i])) then
             carregaItemLiturgia(redesenha[i]);
     finally
+      faltando.Free;
       redesenha.Free;
       jaUsados.Free;
       origens.Free;
