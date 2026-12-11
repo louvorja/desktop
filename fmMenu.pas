@@ -2322,6 +2322,7 @@ type
     procedure garanteArquivosAvulsa;
     function pastaArquivosAvulsa: string;
     function pacoteAvulsaAtivo: string;
+    function avulsaTemConteudo: Boolean;
     procedure limpaDiaAvulsa;
     procedure carregaPacoteAvulsa(const origem: string; sessao: Boolean);
     procedure sincronizaAvulsaNoPacote(atualizaTela: Boolean = True);
@@ -17994,6 +17995,20 @@ end;
 //Arquivo que o usuario apontou de fora e COPIADO para dentro do pacote e o
 //item passa a apontar para a copia extraida -- assim ele continua tocando
 //agora, sem reabrir nada, e existe na outra máquina.
+//A guia Avulsa tem conteúdo?
+//
+//Hoje conta ITEM, e só. A anotação do dia mora num .rtf próprio no dir_dados,
+//fora da liturgia e fora do pacote, então ela não corre risco nenhum aqui: o
+//limpaDiaAvulsa não a toca e ela continua aparecendo depois. Quando a anotação
+//passar a morar DENTRO da liturgia, ela entra neste teste -- aí sim anotação
+//sozinha é conteúdo que o usuário digitou, e passaria a ser apagada pelo
+//limpaDiaAvulsa se ficasse de fora daqui.
+function TfmIndex.avulsaTemConteudo: Boolean;
+begin
+  Result := Trim(lerParam('Geral', IntToStr(DIA_AVULSA), '',
+                          arq_liturgia)) <> '';
+end;
+
 procedure TfmIndex.sincronizaAvulsaNoPacote(atualizaTela: Boolean = True);
 var
   doc: TMemIniFile;
@@ -18008,13 +18023,45 @@ begin
   if sincronizandoAvulsa then
     Exit;
 
-  //Sem pacote aberto nesta sessão não há o que sincronizar: a guia Avulsa
-  //está vazia ou nem foi aberta.
-  if not DirectoryExists(pastaExtracaoAvulsa) then
-    Exit;
+  //SEM PACOTE E COM CONTEÚDO NA GUIA, O PACOTE É CRIADO.
+  //
+  //Antes os dois casos saíam por Exit, e o estado nunca se curava: criar um
+  //item na Avulsa sem .llja nenhum funcionava na tela, a sincronização não
+  //tinha o que fazer, e no reinício o garanteArquivosAvulsa apagava o item
+  //sem aviso nenhum. Nada cria a pasta de extração a não ser a extração de
+  //um pacote, então só faltava o chão -- o resto da rotina grava o .llja
+  //normalmente.
+  //
+  //A GUARDA É O DIA 8 TER CONTEÚDO, e não é detalhe: o pedeSincronizaAvulsa
+  //é chamado em TODA gravação de liturgia, de qualquer dia -- não há filtro
+  //por dia em ponto nenhum do caminho. Sem conferir, editar a quarta-feira
+  //criaria um avulsa.llja vazio.
+  //
+  //Criar a partir de uma pasta de extração vazia é correto AQUI, e só aqui:
+  //não havendo pacote, não há entrada nenhuma que se possa perder. Para o
+  //pacote que JÁ existe a regra é outra -- não regravar a partir da pasta
+  //temporária sozinha --, e é assunto de outra correção.
+  if not DirectoryExists(pastaExtracaoAvulsa) or
+     not FileExists(pacoteAvulsaAtivo) then
+  begin
+    if not avulsaTemConteudo then
+      Exit;
 
-  if not FileExists(pacoteAvulsaAtivo) then
-    Exit;
+    try
+      ForceDirectories(ExtractFilePath(pacoteAvulsaAtivo));
+      ForceDirectories(pastaArquivosAvulsa);
+    except
+      on E: Exception do
+      begin
+        gravaLog('sincronizaAvulsaNoPacote: não foi possível criar as pastas ' +
+                 'do pacote - ' + E.ClassName + ' - ' + E.Message);
+        Exit;
+      end;
+    end;
+
+    if not DirectoryExists(pastaArquivosAvulsa) then
+      Exit;
+  end;
 
   sincronizandoAvulsa := True;
   try
@@ -18281,7 +18328,15 @@ begin
 
   if not FileExists(pacoteAvulsaAtivo) then
   begin
-    limpaDiaAvulsa;
+    //SEM PACOTE MAS COM CONTEÚDO é Avulsa montada à mão -- ou vinda de uma
+    //versão em que isso se perdia. Em vez de esvaziar, pede a sincronização,
+    //que cria o pacote a partir dela: é o que faz a Avulsa de quem já está
+    //nesse estado ser RECUPERADA em vez de apagada na primeira abertura
+    //depois da atualização.
+    if avulsaTemConteudo
+      then pedeSincronizaAvulsa
+      else limpaDiaAvulsa;
+
     Exit;
   end;
 
