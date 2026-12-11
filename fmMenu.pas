@@ -1894,6 +1894,7 @@ type
     procedure bsSkinSpeedButton54Click(Sender: TObject);
     procedure bsSkinSpeedButton55Click(Sender: TObject);
     procedure btCopiaLitSelClick(Sender: TObject);
+    procedure ajustaCopiaSelecionados;
     procedure btApagaLitSelClick(Sender: TObject);
     procedure btImportaLiturgiaClick(Sender: TObject);
     procedure btExportaLiturgiaClick(Sender: TObject);
@@ -12638,6 +12639,19 @@ var
     params[High(params)].Valor := valor;
   end;
 begin
+  //Guarda para o clique que venha de outro caminho que não o botão: ver o
+  //porquê em ajustaCopiaSelecionados.
+  if liturgiaAvulsaAberta then
+  begin
+    Application.MessageBox(PChar(
+      'Não é possível copiar itens da liturgia avulsa para outro dia.' + #13#10 +
+      #13#10 +
+      'Os arquivos da Avulsa ficam numa pasta temporária, que é apagada ao ' +
+      'fechar o programa -- o item copiado deixaria de encontrar o arquivo.'),
+      TITULO, MB_OK + MB_ICONINFORMATION);
+    Exit;
+  end;
+
   FLitClipboard.Clear;
   for i := 0 to lbLiturgia.Items.Count - 1 do
   begin
@@ -14140,7 +14154,38 @@ begin
   seTxtITamanho1.Text := IntToStr(RichEdit1.DefaultFont.Size);
   RichEditEnter(RichEdit1);
 
+  ajustaCopiaSelecionados;
+
   carregaLiturgia(dia_semana);
+end;
+
+//NA AVULSA, COPIAR ITENS PARA OUTRO DIA FICA BLOQUEADO.
+//
+//Não é zelo excessivo: os itens de arquivo da Avulsa apontam para a pasta de
+//extração, que vive em %TEMP% e é apagada ao fechar o programa. O
+//btCopiaLitSelClick copia as chaves do item para uma seção nova, dir e
+//dir_info inclusive -- então o item colado na quarta-feira ficaria com um
+//caminho absoluto para dentro do %TEMP%, e na próxima abertura daria "arquivo
+//não encontrado" sem nada explicar. Mais um caminho de perda, da mesma família
+//dos outros desta correção.
+//
+//Para funcionar de verdade, o arquivo teria de ser copiado para algum lugar
+//permanente, e decidir QUAL lugar é desenho, não detalhe. Até lá, bloquear é
+//o que diz a verdade.
+//
+//A Avulsa como DESTINO não tem esse problema e continua liberada: ali a
+//sincronização copia o arquivo para dentro do pacote.
+procedure TfmIndex.ajustaCopiaSelecionados;
+begin
+  btCopiaLitSel.Enabled := not liturgiaAvulsaAberta;
+
+  if btCopiaLitSel.Enabled then
+    btCopiaLitSel.Hint := ''
+  else
+    btCopiaLitSel.Hint := 'Não é possível copiar itens da Avulsa para outro ' +
+      'dia: os arquivos dela ficam numa pasta temporária.';
+
+  btCopiaLitSel.ShowHint := not btCopiaLitSel.Enabled;
 end;
 
 procedure TfmIndex.spServerClick(Sender: TObject);
