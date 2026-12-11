@@ -18224,9 +18224,15 @@ begin
         Application.MessageBox(PChar(
           'Não foi possível guardar a liturgia avulsa no arquivo.' + #13#10 +
           #13#10 +
-          'O que você alterar nela agora pode não aparecer na próxima vez ' +
-          'que o programa abrir. O arquivo é:' + #13#10 +
+          'NADA do que você alterar na guia Avulsa está sendo salvo, e nada ' +
+          'será salvo neste arquivo enquanto a causa não for resolvida. Ao ' +
+          'reabrir o programa, a Avulsa volta como estava antes destas ' +
+          'alterações.' + #13#10 + #13#10 +
+          'O arquivo é:' + #13#10 +
           pacoteAvulsaAtivo + #13#10 + #13#10 +
+          'Causas comuns: o arquivo está marcado como somente leitura, está ' +
+          'aberto em outro programa, a pasta não dá permissão de gravação, ou ' +
+          'o disco está cheio.' + #13#10 + #13#10 +
           'Detalhe técnico: ' + E.Message),
           TITULO, mb_ok + mb_iconwarning);
       end;
