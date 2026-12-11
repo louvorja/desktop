@@ -16,7 +16,7 @@ uses
   FireDAC.Stan.Error, FireDAC.DatS, FireDAC.Phys.Intf, FireDAC.DApt.Intf,
   FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, FireDAC.Comp.Client,
   System.RegularExpressions, System.NetEncoding, System.IOUtils, uLiturgia,
-  uLiturgiaTroca, uLiturgiaLlja,
+  uLiturgiaTroca, uLiturgiaLlja, uProgressoLongo,
   BusinessSkinForm, bsSkinMenus, bsSkinCtrls, bsSkinTabs, bsButtonGroup,
   bsSkinBoxCtrls, bsSkinExCtrls, bsribbon, bsdbctrls, bsSkinShellCtrls,
   bsSkinGrids, bsDBGrids, bsColorCtrls, bsPngImageList;
@@ -17791,6 +17791,7 @@ var
   extraidos: TStringDynArray;
   i: Integer;
   sobrou: Boolean;
+  prog: TProgressoLongo;
 begin
   if sessao
     then alvo := IncludeTrailingPathDelimiter(dir_temp + 'liturgia') + 'sessao.llja'
@@ -17809,7 +17810,16 @@ begin
     else lljaSessao := '';
 
   limpaExtracaoAvulsa;
-  texto := abreLlja(alvo, pastaExtracaoAvulsa);
+
+  //A janela de progresso só aparece se o pacote for grande -- quem decide é o
+  //próprio TProgressoLongo, pelo total em bytes. Para pacote pequeno isto é
+  //criar e liberar um objeto sem tela nenhuma.
+  prog := TProgressoLongo.Create('Abrindo a liturgia avulsa...');
+  try
+    texto := abreLlja(alvo, pastaExtracaoAvulsa, prog.anda);
+  finally
+    prog.Free;
+  end;
   col := leJsonTroca(texto);
   try
     if (col.liturgias.Count = 0) then
@@ -17993,6 +18003,7 @@ var
   extraidos: TStringDynArray;
   i: Integer;
   absoluto, nome, destino, temp, subitemNovo: string;
+  prog: TProgressoLongo;
 begin
   if sincronizandoAvulsa then
     Exit;
@@ -18056,7 +18067,13 @@ begin
         //repoeDoPacote monta pastaDestino + "arquivos\nome", como o
         //abreLlja. Passar a subpasta extrairia para arquivos\arquivos\ e a
         //perda continuaria, com o repor devolvendo contagem positiva.
-        repoeDoPacote(pacoteAvulsaAtivo, pastaExtracaoAvulsa, faltando);
+        prog := TProgressoLongo.Create('Repondo os arquivos da liturgia avulsa...');
+        try
+          repoeDoPacote(pacoteAvulsaAtivo, pastaExtracaoAvulsa, faltando,
+                        prog.anda);
+        finally
+          prog.Free;
+        end;
       end;
 
       extraidos := TDirectory.GetFiles(pastaArquivosAvulsa);
@@ -18144,7 +18161,13 @@ begin
       //Grava num temporário e troca: pacote pela metade seria pior que
       //não ter gravado.
       temp := pacoteAvulsaAtivo + '.tmp';
-      gravaLlja(temp, lit.comoJson(True), nomes, origens);
+
+      prog := TProgressoLongo.Create('Guardando a liturgia avulsa...');
+      try
+        gravaLlja(temp, lit.comoJson(True), nomes, origens, prog.anda);
+      finally
+        prog.Free;
+      end;
 
       //SEM ramo de reserva. O que havia aqui apagava o pacote BOM e só
       //então renomeava o temporário: um rename que falhasse deixava o
@@ -18419,6 +18442,7 @@ var
   nomes, origens, avisos, pastas, semArquivo: TStringList;
   i, k: Integer;
   dirOrig, absoluto, nomePacote, destino, sugestao: string;
+  prog: TProgressoLongo;
 begin
   Result := False;
 
@@ -18539,7 +18563,12 @@ begin
       destino := destino + '.llja';
 
     try
-      gravaLlja(destino, lit.comoJson(True), nomes, origens);
+      prog := TProgressoLongo.Create('Exportando a liturgia...');
+      try
+        gravaLlja(destino, lit.comoJson(True), nomes, origens, prog.anda);
+      finally
+        prog.Free;
+      end;
     except
       on E: Exception do
       begin

@@ -40,6 +40,26 @@ const
   //do pacote, nunca no liturgia.json nem no liturgia.ja.
   DIR_INFO_LOCAL = 'L';
 
+type
+  //Aviso de andamento das operacoes que mexem em muitos bytes. feito e total
+  //contam BYTES; nome e o arquivo da vez, para a tela ter o que mostrar.
+  //
+  //E retorno de chamada, e nao uma tela aqui dentro, porque esta unit nao tem
+  //VCL (secao 5b). Quem passa decide se mostra algo e a partir de que tamanho.
+  //
+  //CUIDADO AO LER total: o TZipFile.Add da RTL le o arquivo de origem DUAS
+  //vezes -- uma para copiar e outra para calcular o CRC32 (conferido no fonte,
+  //System.Zip.pas). Por isso a gravacao conta PASSADAS_GRAVACAO passadas por
+  //arquivo: sem isso a barra chegaria ao fim na metade do tempo e ficaria
+  //parada la. Na extracao e uma passada so.
+  TProgressoLlja = procedure(const feito, total: Int64; const nome: string) of object;
+
+const
+  //Quantas vezes a gravacao le cada arquivo de origem. Ver o comentario acima.
+  //No porte para o FPC, se a zipper ler uma vez so, isto vira 1 -- e enquanto
+  //nao virar, a barra apenas anda em dobro, que e inofensivo.
+  PASSADAS_GRAVACAO = 2;
+
 //Nome livre dentro de arquivos\. Na colisao entra um numero sequencial antes
 //da extensao: "video.mp4", "video (2).mp4". O nome escolhido e ACRESCENTADO a
 //usados, para a chamada seguinte ja considerar ele.
@@ -47,12 +67,14 @@ function nomeLivreNoPacote(usados: TStrings; const nomeArquivo: string): string;
 
 //Grava o pacote. nomes e origens sao listas PARALELAS: nomes[i] e o nome
 //dentro de arquivos\ e origens[i] o caminho absoluto de onde copiar.
-procedure gravaLlja(const destino, jsonDoDia: string; nomes, origens: TStrings);
+procedure gravaLlja(const destino, jsonDoDia: string; nomes, origens: TStrings;
+  progresso: TProgressoLlja = nil);
 
 //Abre o pacote: extrai o conteudo para pastaDestino (criada se preciso) e
 //devolve o texto do manifesto, que NAO vai para o disco. Levanta excecao com
 //mensagem pronta quando o pacote deve ser recusado.
-function abreLlja(const origem, pastaDestino: string): string;
+function abreLlja(const origem, pastaDestino: string;
+  progresso: TProgressoLlja = nil): string;
 
 //Repoe na pasta de extracao os arquivos que o pacote tem e a pasta nao.
 //Devolve quantos repos.
@@ -71,7 +93,7 @@ function abreLlja(const origem, pastaDestino: string): string;
 //usuario tem agora, e pode ser mais novo que o do pacote. Nome que o pacote
 //tambem nao tem e ignorado -- ai o arquivo nao existe em lugar nenhum.
 function repoeDoPacote(const origem, pastaDestino: string;
-  nomes: TStrings): Integer;
+  nomes: TStrings; progresso: TProgressoLlja = nil): Integer;
 
 //Algum arquivo da pasta de extracao difere do que esta no pacote?
 //
@@ -196,6 +218,77 @@ begin
   Result := ExtractFileName(caminho);
 end;
 
+type
+  //Fluxo que avisa quanto ja passou por ele, embrulhando outro fluxo.
+  //
+  //POR QUE EMBRULHAR O FLUXO, e nao avisar por arquivo: o TZipFile dispara o
+  //OnProgress dele uma vez por entrada, e com zcStored nem passa pelo caminho
+  //que avisa durante a compressao. Num pacote com um video de 300 MB e mais
+  //nada, isso e uma barra parada em zero que salta para 100 no fim. Embrulhado,
+  //o aviso sai a cada bloco do buffer de copia (60 KB).
+  //
+  //feito e PONTEIRO para o acumulado de quem chama: a mesma barra atravessa
+  //varios arquivos, entao o total e a soma de todos e cada fluxo apenas
+  //continua de onde o anterior parou.
+  TFluxoProgresso = class(TStream)
+  private
+    FInterno: TStream;
+    FProgresso: TProgressoLlja;
+    FFeito: PInt64;
+    FTotal: Int64;
+    FNome: string;
+    procedure avisa(lidos: Longint);
+  public
+    constructor Create(interno: TStream; progresso: TProgressoLlja;
+      feito: PInt64; const total: Int64; const nome: string);
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Write(const Buffer; Count: Longint): Longint; override;
+    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
+  end;
+
+constructor TFluxoProgresso.Create(interno: TStream;
+  progresso: TProgressoLlja; feito: PInt64; const total: Int64;
+  const nome: string);
+begin
+  inherited Create;
+  FInterno := interno;
+  FProgresso := progresso;
+  FFeito := feito;
+  FTotal := total;
+  FNome := nome;
+end;
+
+procedure TFluxoProgresso.avisa(lidos: Longint);
+begin
+  if (lidos <= 0) then
+    Exit;
+
+  if (FFeito <> nil) then
+    FFeito^ := FFeito^ + lidos;
+
+  if Assigned(FProgresso) and (FFeito <> nil) then
+    FProgresso(FFeito^, FTotal, FNome);
+end;
+
+function TFluxoProgresso.Read(var Buffer; Count: Longint): Longint;
+begin
+  Result := FInterno.Read(Buffer, Count);
+  avisa(Result);
+end;
+
+function TFluxoProgresso.Write(const Buffer; Count: Longint): Longint;
+begin
+  Result := FInterno.Write(Buffer, Count);
+  avisa(Result);
+end;
+
+function TFluxoProgresso.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+begin
+  //Tem de delegar: o TZipFile le Size e volta a Position inicial para a
+  //passada do CRC, e Size do TStream sai justamente de um Seek para o fim.
+  Result := FInterno.Seek(Offset, Origin);
+end;
+
 //Grava uma entrada do pacote EM FLUXO, sem carregar ela inteira na memoria.
 //
 //O caminho obvio seria zip.Read(nome, dados: TBytes) seguido de gravar os
@@ -212,10 +305,12 @@ end;
 //
 //PORTE: TZipFile e da RTL do Delphi; no FPC o equivalente da unit zipper tem o
 //mesmo par (stream de descompressao mais tamanho pelo diretorio central).
-procedure gravaDoStream(zip: TZipFile; indice: Integer; const caminho: string);
+procedure gravaDoStream(zip: TZipFile; indice: Integer; const caminho: string;
+  progresso: TProgressoLlja = nil; feito: PInt64 = nil; const total: Int64 = 0);
 var
   entrada: TStream;
   cabecalho: TZipHeader;
+  fonte: TStream;
   destino: TFileStream;
   tamanho: Int64;
 begin
@@ -223,15 +318,25 @@ begin
 
   zip.Read(indice, entrada, cabecalho);
   try
-    destino := TFileStream.Create(caminho, fmCreate);
+    fonte := entrada;
+
+    if Assigned(progresso) and (feito <> nil) then
+      fonte := TFluxoProgresso.Create(entrada, progresso, feito, total,
+                                      ExtractFileName(caminho));
     try
-      //CopyFrom COM contagem usa buffer proprio de 60 KB, entao a memoria nao
-      //depende do tamanho do arquivo. Com contagem ZERO ele copiaria o stream
-      //inteiro, o que aqui estaria errado -- dai a guarda do tamanho.
-      if (tamanho > 0) then
-        destino.CopyFrom(entrada, tamanho);
+      destino := TFileStream.Create(caminho, fmCreate);
+      try
+        //CopyFrom COM contagem usa buffer proprio de 60 KB, entao a memoria nao
+        //depende do tamanho do arquivo. Com contagem ZERO ele copiaria o stream
+        //inteiro, o que aqui estaria errado -- dai a guarda do tamanho.
+        if (tamanho > 0) then
+          destino.CopyFrom(fonte, tamanho);
+      finally
+        destino.Free;
+      end;
     finally
-      destino.Free;
+      if (fonte <> entrada) then
+        fonte.Free;
     end;
   finally
     //Quem pede o stream e quem libera: e o que o Extract da RTL faz.
@@ -249,17 +354,44 @@ begin
     Result := TEncoding.UTF8.GetString(dados);
 end;
 
-procedure gravaLlja(const destino, jsonDoDia: string; nomes, origens: TStrings);
+function tamanhoDoArquivo(const caminho: string): Int64;
+var
+  f: TSearchRec;
+begin
+  Result := 0;
+
+  if (FindFirst(caminho, faAnyFile, f) = 0) then
+  try
+    Result := f.Size;
+  finally
+    FindClose(f);
+  end;
+end;
+
+procedure gravaLlja(const destino, jsonDoDia: string; nomes, origens: TStrings;
+  progresso: TProgressoLlja);
 var
   zip: TZipFile;
   i: Integer;
   nome, origem: string;
+  total, feito: Int64;
+  fonte: TFileStream;
+  fluxo: TFluxoProgresso;
 begin
   if (nomes = nil) <> (origens = nil) then
     raise Exception.Create('Liturgia: listas de arquivos do pacote inconsistentes.');
 
   if (nomes <> nil) and (nomes.Count <> origens.Count) then
     raise Exception.Create('Liturgia: listas de arquivos do pacote com tamanhos diferentes.');
+
+  //O total e medido ANTES de abrir o zip: a tela precisa saber desde o
+  //primeiro aviso se vale aparecer, e so o total diz isso.
+  total := 0;
+  feito := 0;
+
+  if Assigned(progresso) and (origens <> nil) then
+    for i := 0 to origens.Count - 1 do
+      total := total + tamanhoDoArquivo(Trim(origens[i])) * PASSADAS_GRAVACAO;
 
   zip := TZipFile.Create;
   try
@@ -279,7 +411,28 @@ begin
           //zcStored: mp3, opus e jpg ja sao comprimidos, e o pacote e
           //regravado a cada mexida na guia Avulsa. Recomprimir custaria
           //tempo sem tirar um byte.
-          zip.Add(origem, PASTA_ARQUIVOS_LLJA + '/' + nome, zcStored);
+          if not Assigned(progresso) then
+            zip.Add(origem, PASTA_ARQUIVOS_LLJA + '/' + nome, zcStored)
+          else
+          begin
+            //Com progresso a origem vai por fluxo, para o aviso sair durante
+            //a copia. A diferenca em relacao ao Add(nomeDoArquivo) e que a
+            //entrada fica com a data de AGORA em vez da data do arquivo --
+            //inofensivo aqui, porque a extracao nao repoe data e o
+            //pastaDifereDoPacote compara tamanho, nunca data.
+            fonte := TFileStream.Create(origem, fmOpenRead or fmShareDenyWrite);
+            try
+              fluxo := TFluxoProgresso.Create(fonte, progresso, @feito, total,
+                                              nome);
+              try
+                zip.Add(fluxo, PASTA_ARQUIVOS_LLJA + '/' + nome, zcStored);
+              finally
+                fluxo.Free;
+              end;
+            finally
+              fonte.Free;
+            end;
+          end;
         end;
     finally
       zip.Close;
@@ -289,22 +442,38 @@ begin
   end;
 end;
 
-function abreLlja(const origem, pastaDestino: string): string;
+function abreLlja(const origem, pastaDestino: string;
+  progresso: TProgressoLlja): string;
 var
   zip: TZipFile;
   entradas: TArray<string>;
   i: Integer;
   nome, alvo, base, manifesto: string;
   dados: TBytes;
+  total, feito: Int64;
 begin
   manifesto := '';
   base := IncludeTrailingPathDelimiter(pastaDestino);
+  total := 0;
+  feito := 0;
 
   zip := TZipFile.Create;
   try
     zip.Open(origem, zmRead);
     try
       entradas := zip.FileNames;
+
+      //Uma passada so na extracao, e o tamanho sai do diretorio central.
+      //
+      //O MANIFESTO FICA FORA DA CONTA, e isto nao e detalhe: ele e lido de uma
+      //vez com zip.Read, sem passar pelo fluxo que avisa, entao soma-lo faria
+      //a barra parar antes do fim para sempre. O teste tprog.dpr mediu isso.
+      if Assigned(progresso) then
+        for i := 0 to High(entradas) do
+          if not ehPastaNoPacote(entradas[i]) and
+             not SameText(comBarraNormal(entradas[i]), MANIFESTO_LLJA) and
+             not SameText(comBarraNormal(entradas[i]), MANIFESTO_LLJA_ALT) then
+            total := total + zip.FileInfo[i].UncompressedSize;
 
       if not ForceDirectories(base) then
         raise Exception.Create('Liturgia: não foi possível criar a pasta ' + base);
@@ -335,7 +504,7 @@ begin
         //Arquivo vai EM FLUXO: ver o porque no cabecalho do gravaDoStream.
         alvo := base + caminhoLocal(nome);
         ForceDirectories(ExtractFilePath(alvo));
-        gravaDoStream(zip, i, alvo);
+        gravaDoStream(zip, i, alvo, progresso, @feito, total);
       end;
     finally
       zip.Close;
@@ -353,15 +522,19 @@ begin
 end;
 
 function repoeDoPacote(const origem, pastaDestino: string;
-  nomes: TStrings): Integer;
+  nomes: TStrings; progresso: TProgressoLlja): Integer;
 var
   zip: TZipFile;
   entradas: TArray<string>;
-  i, j: Integer;
+  repor: TArray<Integer>;
+  i, j, n: Integer;
   nome, curto, alvo, base: string;
   pedido: Boolean;
+  total, feito: Int64;
 begin
   Result := 0;
+  total := 0;
+  feito := 0;
 
   if (nomes = nil) or (nomes.Count = 0) or not FileExists(origem) then
     Exit;
@@ -373,6 +546,12 @@ begin
     zip.Open(origem, zmRead);
     try
       entradas := zip.FileNames;
+
+      //DUAS passadas, e a primeira so le o diretorio central: e ela que da o
+      //total em bytes antes de o primeiro byte ser copiado, sem o que a tela
+      //de progresso nao teria como decidir se vale aparecer.
+      n := 0;
+      SetLength(repor, Length(entradas));
 
       for i := 0 to High(entradas) do
       begin
@@ -401,13 +580,20 @@ begin
         if not pedido then
           Continue;
 
-        alvo := base + caminhoLocal(nome);
-
-        if FileExists(alvo) then
+        if FileExists(base + caminhoLocal(nome)) then
           Continue;
 
+        repor[n] := i;
+        Inc(n);
+        total := total + zip.FileInfo[i].UncompressedSize;
+      end;
+
+      for j := 0 to n - 1 do
+      begin
+        i := repor[j];
+        alvo := base + caminhoLocal(entradas[i]);
         ForceDirectories(ExtractFilePath(alvo));
-        gravaDoStream(zip, i, alvo);
+        gravaDoStream(zip, i, alvo, progresso, @feito, total);
         Inc(Result);
       end;
     finally
