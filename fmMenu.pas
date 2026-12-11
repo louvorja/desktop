@@ -16,7 +16,7 @@ uses
   FireDAC.Stan.Error, FireDAC.DatS, FireDAC.Phys.Intf, FireDAC.DApt.Intf,
   FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, FireDAC.Comp.Client,
   System.RegularExpressions, System.NetEncoding, System.IOUtils, uLiturgia,
-  uLiturgiaTroca, uLiturgiaLlja,
+  uLiturgiaTroca, uLiturgiaLlja, uProgressoLongo,
   BusinessSkinForm, bsSkinMenus, bsSkinCtrls, bsSkinTabs, bsButtonGroup,
   bsSkinBoxCtrls, bsSkinExCtrls, bsribbon, bsdbctrls, bsSkinShellCtrls,
   bsSkinGrids, bsDBGrids, bsColorCtrls, bsPngImageList;
@@ -1894,6 +1894,7 @@ type
     procedure bsSkinSpeedButton54Click(Sender: TObject);
     procedure bsSkinSpeedButton55Click(Sender: TObject);
     procedure btCopiaLitSelClick(Sender: TObject);
+    procedure ajustaCopiaSelecionados;
     procedure btApagaLitSelClick(Sender: TObject);
     procedure btImportaLiturgiaClick(Sender: TObject);
     procedure btExportaLiturgiaClick(Sender: TObject);
@@ -2249,6 +2250,7 @@ type
     //Trava de reentrância: a sincronização grava na liturgia, e gravar na
     //liturgia chama a sincronização.
     sincronizandoAvulsa: Boolean;
+    avisouFalhaAvulsa: Boolean;
     //Pedido de sincronização já postado e ainda não atendido. É o que
     //junta as gravações de uma ação numa regravação só do pacote.
     avulsaPendente: Boolean;
@@ -2321,6 +2323,7 @@ type
     procedure garanteArquivosAvulsa;
     function pastaArquivosAvulsa: string;
     function pacoteAvulsaAtivo: string;
+    function avulsaTemConteudo: Boolean;
     procedure limpaDiaAvulsa;
     procedure carregaPacoteAvulsa(const origem: string; sessao: Boolean);
     procedure sincronizaAvulsaNoPacote(atualizaTela: Boolean = True);
@@ -12636,6 +12639,19 @@ var
     params[High(params)].Valor := valor;
   end;
 begin
+  //Guarda para o clique que venha de outro caminho que não o botão: ver o
+  //porquê em ajustaCopiaSelecionados.
+  if liturgiaAvulsaAberta then
+  begin
+    Application.MessageBox(PChar(
+      'Não é possível copiar itens da liturgia avulsa para outro dia.' + #13#10 +
+      #13#10 +
+      'Os arquivos da Avulsa ficam numa pasta temporária, que é apagada ao ' +
+      'fechar o programa -- o item copiado deixaria de encontrar o arquivo.'),
+      TITULO, MB_OK + MB_ICONINFORMATION);
+    Exit;
+  end;
+
   FLitClipboard.Clear;
   for i := 0 to lbLiturgia.Items.Count - 1 do
   begin
@@ -14138,7 +14154,38 @@ begin
   seTxtITamanho1.Text := IntToStr(RichEdit1.DefaultFont.Size);
   RichEditEnter(RichEdit1);
 
+  ajustaCopiaSelecionados;
+
   carregaLiturgia(dia_semana);
+end;
+
+//NA AVULSA, COPIAR ITENS PARA OUTRO DIA FICA BLOQUEADO.
+//
+//Não é zelo excessivo: os itens de arquivo da Avulsa apontam para a pasta de
+//extração, que vive em %TEMP% e é apagada ao fechar o programa. O
+//btCopiaLitSelClick copia as chaves do item para uma seção nova, dir e
+//dir_info inclusive -- então o item colado na quarta-feira ficaria com um
+//caminho absoluto para dentro do %TEMP%, e na próxima abertura daria "arquivo
+//não encontrado" sem nada explicar. Mais um caminho de perda, da mesma família
+//dos outros desta correção.
+//
+//Para funcionar de verdade, o arquivo teria de ser copiado para algum lugar
+//permanente, e decidir QUAL lugar é desenho, não detalhe. Até lá, bloquear é
+//o que diz a verdade.
+//
+//A Avulsa como DESTINO não tem esse problema e continua liberada: ali a
+//sincronização copia o arquivo para dentro do pacote.
+procedure TfmIndex.ajustaCopiaSelecionados;
+begin
+  btCopiaLitSel.Enabled := not liturgiaAvulsaAberta;
+
+  if btCopiaLitSel.Enabled then
+    btCopiaLitSel.Hint := ''
+  else
+    btCopiaLitSel.Hint := 'Não é possível copiar itens da Avulsa para outro ' +
+      'dia: os arquivos dela ficam numa pasta temporária.';
+
+  btCopiaLitSel.ShowHint := not btCopiaLitSel.Enabled;
 end;
 
 procedure TfmIndex.spServerClick(Sender: TObject);
@@ -17781,7 +17828,7 @@ end;
 //que e substituido.
 procedure TfmIndex.carregaPacoteAvulsa(const origem: string; sessao: Boolean);
 var
-  alvo, texto, novoDir: string;
+  alvo, texto, novoDir, nomeNaPasta: string;
   col: TColecaoTroca;
   lit: TLiturgiaTroca;
   it: TItemTroca;
@@ -17790,6 +17837,7 @@ var
   extraidos: TStringDynArray;
   i: Integer;
   sobrou: Boolean;
+  prog: TProgressoLongo;
 begin
   if sessao
     then alvo := IncludeTrailingPathDelimiter(dir_temp + 'liturgia') + 'sessao.llja'
@@ -17808,7 +17856,16 @@ begin
     else lljaSessao := '';
 
   limpaExtracaoAvulsa;
-  texto := abreLlja(alvo, pastaExtracaoAvulsa);
+
+  //A janela de progresso só aparece se o pacote for grande -- quem decide é o
+  //próprio TProgressoLongo, pelo total em bytes. Para pacote pequeno isto é
+  //criar e liberar um objeto sem tela nenhuma.
+  prog := TProgressoLongo.Create('Abrindo a liturgia avulsa...');
+  try
+    texto := abreLlja(alvo, pastaExtracaoAvulsa, prog.anda);
+  finally
+    prog.Free;
+  end;
   col := leJsonTroca(texto);
   try
     if (col.liturgias.Count = 0) then
@@ -17826,7 +17883,27 @@ begin
         it := lit.item(i);
 
         if not SameText(it.valor('dir_info'), DIR_INFO_LOCAL) then
+        begin
+          //PERDA: item que NÃO vem como 'L' também pode apontar para dentro
+          //da pasta extraída -- pacote gravado pela versão antiga do
+          //sincronizaAvulsaNoPacote traz caminho absoluto do %TEMP% com
+          //dir_info 'E'. Sem contar esse nome em usados, a faxina logo
+          //abaixo apaga o arquivo que o item usa, marca sobrou e o pacote é
+          //regravado sem ele: a perda é completa, no carregamento seguinte,
+          //e não depende de falha nenhuma.
+          //
+          //A forma do item é consertada sozinha na regravação, que converte
+          //de volta para 'L' pelo nomeDentroDaPasta. Aqui basta não apagar.
+          nomeNaPasta := nomeDentroDaPasta(
+                           caminhoAbsolutoItemLiturgia(it.valor('dir'),
+                                                       it.valor('dir_info')),
+                           pastaArquivosAvulsa);
+
+          if (nomeNaPasta <> '') then
+            usados.Add(nomeNaPasta);
+
           Continue;
+        end;
 
         novoDir := resolveDirDoPacote(pastaExtracaoAvulsa, it.valor('dir'));
 
@@ -17928,7 +18005,27 @@ end;
 procedure TfmIndex.encerraSincronizaAvulsa;
 begin
   if not avulsaPendente then
+  begin
+    //Nada pendente, mas o arquivo pode ter sido EDITADO na pasta: quem
+    //abre o .pptx da Avulsa, edita e salva não mexe na liturgia, então
+    //ninguém pediu a regravação -- e o RecursiveDelete(dir_temp) do
+    //FormDestroy roda em seguida, levando a edição com ele.
+    //
+    //Esta é a última hora de guardar. A pergunta é barata (compara
+    //tamanho) e só vale a pena aqui: durante a sessão o arquivo pode
+    //estar aberto no editor e ser salvo várias vezes.
+    try
+      if FileExists(pacoteAvulsaAtivo) and
+         pastaDifereDoPacote(pacoteAvulsaAtivo, pastaExtracaoAvulsa) then
+        sincronizaAvulsaNoPacote(False);
+    except
+      on E: Exception do
+        gravaLog('encerraSincronizaAvulsa: ' + E.ClassName + ' - ' +
+                 E.Message);
+    end;
+
     Exit;
+  end;
 
   avulsaPendente := False;
 
@@ -17943,26 +18040,73 @@ end;
 //Arquivo que o usuario apontou de fora e COPIADO para dentro do pacote e o
 //item passa a apontar para a copia extraida -- assim ele continua tocando
 //agora, sem reabrir nada, e existe na outra máquina.
+//A guia Avulsa tem conteúdo?
+//
+//Hoje conta ITEM, e só. A anotação do dia mora num .rtf próprio no dir_dados,
+//fora da liturgia e fora do pacote, então ela não corre risco nenhum aqui: o
+//limpaDiaAvulsa não a toca e ela continua aparecendo depois. Quando a anotação
+//passar a morar DENTRO da liturgia, ela entra neste teste -- aí sim anotação
+//sozinha é conteúdo que o usuário digitou, e passaria a ser apagada pelo
+//limpaDiaAvulsa se ficasse de fora daqui.
+function TfmIndex.avulsaTemConteudo: Boolean;
+begin
+  Result := Trim(lerParam('Geral', IntToStr(DIA_AVULSA), '',
+                          arq_liturgia)) <> '';
+end;
+
 procedure TfmIndex.sincronizaAvulsaNoPacote(atualizaTela: Boolean = True);
 var
   doc: TMemIniFile;
   lit: TLiturgiaTroca;
   it: TItemTroca;
-  nomes, origens, jaUsados, redesenha: TStringList;
+  nomes, origens, jaUsados, redesenha, faltando: TStringList;
   extraidos: TStringDynArray;
   i: Integer;
   absoluto, nome, destino, temp, subitemNovo: string;
+  prog: TProgressoLongo;
 begin
   if sincronizandoAvulsa then
     Exit;
 
-  //Sem pacote aberto nesta sessão não há o que sincronizar: a guia Avulsa
-  //está vazia ou nem foi aberta.
-  if not DirectoryExists(pastaExtracaoAvulsa) then
-    Exit;
+  //SEM PACOTE E COM CONTEÚDO NA GUIA, O PACOTE É CRIADO.
+  //
+  //Antes os dois casos saíam por Exit, e o estado nunca se curava: criar um
+  //item na Avulsa sem .llja nenhum funcionava na tela, a sincronização não
+  //tinha o que fazer, e no reinício o garanteArquivosAvulsa apagava o item
+  //sem aviso nenhum. Nada cria a pasta de extração a não ser a extração de
+  //um pacote, então só faltava o chão -- o resto da rotina grava o .llja
+  //normalmente.
+  //
+  //A GUARDA É O DIA 8 TER CONTEÚDO, e não é detalhe: o pedeSincronizaAvulsa
+  //é chamado em TODA gravação de liturgia, de qualquer dia -- não há filtro
+  //por dia em ponto nenhum do caminho. Sem conferir, editar a quarta-feira
+  //criaria um avulsa.llja vazio.
+  //
+  //Criar a partir de uma pasta de extração vazia é correto AQUI, e só aqui:
+  //não havendo pacote, não há entrada nenhuma que se possa perder. Para o
+  //pacote que JÁ existe a regra é outra -- não regravar a partir da pasta
+  //temporária sozinha --, e é assunto de outra correção.
+  if not DirectoryExists(pastaExtracaoAvulsa) or
+     not FileExists(pacoteAvulsaAtivo) then
+  begin
+    if not avulsaTemConteudo then
+      Exit;
 
-  if not FileExists(pacoteAvulsaAtivo) then
-    Exit;
+    try
+      ForceDirectories(ExtractFilePath(pacoteAvulsaAtivo));
+      ForceDirectories(pastaArquivosAvulsa);
+    except
+      on E: Exception do
+      begin
+        gravaLog('sincronizaAvulsaNoPacote: não foi possível criar as pastas ' +
+                 'do pacote - ' + E.ClassName + ' - ' + E.Message);
+        Exit;
+      end;
+    end;
+
+    if not DirectoryExists(pastaArquivosAvulsa) then
+      Exit;
+  end;
 
   sincronizandoAvulsa := True;
   try
@@ -17977,13 +18121,63 @@ begin
     origens := TStringList.Create;
     jaUsados := TStringList.Create;
     redesenha := TStringList.Create;
+    faltando := TStringList.Create;
     try
       jaUsados.CaseSensitive := False;
+      faltando.CaseSensitive := False;
       ForceDirectories(pastaArquivosAvulsa);
+
+      //PERDA REAL, medida no pacote do usuário em 2026-12-05: a lista de
+      //arquivos do pacote novo sai da PASTA DE EXTRAÇÃO -- é o laço do
+      //TDirectory.GetFiles logo abaixo --, então pasta sem o arquivo
+      //produzia pacote sem o arquivo, e os 8,5 MB guardados foram embora.
+      //Antes de remontar, repõe do pacote ATUAL o que algum item ainda cita
+      //e falta na pasta.
+      //
+      //Repõe só o que os itens citam, nunca o pacote todo: a faxina do
+      //carregamento apaga da pasta justamente o que item nenhum usa, e repor
+      //tudo desfaria ela. A faxina é o jeito sancionado de um arquivo sair
+      //do pacote; pasta vazia por falha, não é.
+      for i := 0 to lit.itens.Count - 1 do
+      begin
+        it := lit.item(i);
+
+        if not SameText(it.valor('tipo'), 'arquivo') then
+          Continue;
+
+        absoluto := caminhoAbsolutoItemLiturgia(it.valor('dir'),
+                                                it.valor('dir_info'));
+        nome := nomeDentroDaPasta(absoluto, pastaArquivosAvulsa);
+
+        if (nome <> '') and not FileExists(absoluto) then
+          faltando.Add(nome);
+      end;
+
+      if (faltando.Count > 0) then
+      begin
+        //A pasta de destino é a RAIZ da extração, não a subpasta: o
+        //repoeDoPacote monta pastaDestino + "arquivos\nome", como o
+        //abreLlja. Passar a subpasta extrairia para arquivos\arquivos\ e a
+        //perda continuaria, com o repor devolvendo contagem positiva.
+        prog := TProgressoLongo.Create('Repondo os arquivos da liturgia avulsa...');
+        try
+          repoeDoPacote(pacoteAvulsaAtivo, pastaExtracaoAvulsa, faltando,
+                        prog.anda);
+        finally
+          prog.Free;
+        end;
+      end;
 
       extraidos := TDirectory.GetFiles(pastaArquivosAvulsa);
       for i := Low(extraidos) to High(extraidos) do
         jaUsados.Add(ExtractFileName(extraidos[i]));
+
+      //Nome que o pacote também não tinha continua RESERVADO: sem isso um
+      //arquivo vindo de fora poderia receber esse mesmo nome e colidir com a
+      //referência que o manifesto ainda carrega.
+      for i := 0 to faltando.Count - 1 do
+        if (jaUsados.IndexOf(faltando[i]) < 0) then
+          jaUsados.Add(faltando[i]);
 
       for i := 0 to lit.itens.Count - 1 do
       begin
@@ -17995,7 +18189,7 @@ begin
         absoluto := caminhoAbsolutoItemLiturgia(it.valor('dir'),
                                                 it.valor('dir_info'));
 
-        if (absoluto = '') or not FileExists(absoluto) then
+        if (absoluto = '') then
           Continue;
 
         nome := nomeDentroDaPasta(absoluto, pastaArquivosAvulsa);
@@ -18003,6 +18197,17 @@ begin
         if (nome = '') then
         begin
           //Veio de fora: entra no pacote e o item passa a apontar para cá.
+          //Aqui o arquivo TEM de existir, porque não há como copiar o que
+          //não está lá -- e o item fica como está, apontando para fora.
+          //
+          //O item que JÁ É do pacote segue adiante mesmo com o arquivo
+          //faltando, e é essa a correção: antes ele caía no Continue e o
+          //manifesto era gravado com dir_info E e o caminho absoluto do
+          //%TEMP%, o que além de perder o arquivo deixava o .llja inútil em
+          //qualquer outra máquina.
+          if not FileExists(absoluto) then
+            Continue;
+
           nome := nomeLivreNoPacote(jaUsados, ExtractFileName(absoluto));
           destino := pastaArquivosAvulsa + nome;
 
@@ -18048,13 +18253,25 @@ begin
       //Grava num temporário e troca: pacote pela metade seria pior que
       //não ter gravado.
       temp := pacoteAvulsaAtivo + '.tmp';
-      gravaLlja(temp, lit.comoJson(True), nomes, origens);
 
+      prog := TProgressoLongo.Create('Guardando a liturgia avulsa...');
+      try
+        gravaLlja(temp, lit.comoJson(True), nomes, origens, prog.anda);
+      finally
+        prog.Free;
+      end;
+
+      //SEM ramo de reserva. O que havia aqui apagava o pacote BOM e só
+      //então renomeava o temporário: um rename que falhasse deixava o
+      //operador sem nenhum dos dois. Falhando a troca, o pacote antigo
+      //continua valendo e o temporário é descartado -- perder a última
+      //alteração é muito melhor que perder o pacote.
       if not MoveFileEx(PChar(temp), PChar(pacoteAvulsaAtivo),
                         MOVEFILE_REPLACE_EXISTING) then
       begin
-        DeleteFile(PChar(pacoteAvulsaAtivo));
-        RenameFile(temp, pacoteAvulsaAtivo);
+        DeleteFile(PChar(temp));
+        raise Exception.Create('Não foi possível gravar o pacote da ' +
+          'liturgia avulsa. A última alteração não foi guardada.');
       end;
 
       //O item já foi desenhado antes desta sincronização -- o btAddClick
@@ -18067,15 +18284,51 @@ begin
           if Assigned(FindComponent(redesenha[i])) then
             carregaItemLiturgia(redesenha[i]);
     finally
+      faltando.Free;
       redesenha.Free;
       jaUsados.Free;
       origens.Free;
       nomes.Free;
       lit.Free;
     end;
+
+    //Chegou aqui: gravou. Um aviso anterior deixa de valer, senão uma falha
+    //passageira calaria todos os avisos pelo resto da sessão.
+    avisouFalhaAvulsa := False;
   except
     on E: Exception do
+    begin
       gravaLog('sincronizaAvulsaNoPacote: ' + E.ClassName + ' - ' + E.Message);
+
+      //O gravaLog só persiste em modo desenvolvedor, então para o operador
+      //falhar em gravar o pacote era indistinguível de ter gravado -- e ele
+      //seguia montando o culto numa guia cujo conteúdo não estava sendo
+      //guardado. Agora avisa.
+      //
+      //UMA vez por sessão, não uma por alteração: esta rotina roda a cada
+      //mexida na liturgia, e uma causa que não passa (pasta sem permissão,
+      //disco cheio, pacote aberto por outro programa) renderia uma caixa por
+      //clique, o que faria o operador aprender a fechar sem ler.
+      if not avisouFalhaAvulsa then
+      begin
+        avisouFalhaAvulsa := True;
+
+        Application.MessageBox(PChar(
+          'Não foi possível guardar a liturgia avulsa no arquivo.' + #13#10 +
+          #13#10 +
+          'NADA do que você alterar na guia Avulsa está sendo salvo, e nada ' +
+          'será salvo neste arquivo enquanto a causa não for resolvida. Ao ' +
+          'reabrir o programa, a Avulsa volta como estava antes destas ' +
+          'alterações.' + #13#10 + #13#10 +
+          'O arquivo é:' + #13#10 +
+          pacoteAvulsaAtivo + #13#10 + #13#10 +
+          'Causas comuns: o arquivo está marcado como somente leitura, está ' +
+          'aberto em outro programa, a pasta não dá permissão de gravação, ou ' +
+          'o disco está cheio.' + #13#10 + #13#10 +
+          'Detalhe técnico: ' + E.Message),
+          TITULO, mb_ok + mb_iconwarning);
+      end;
+    end;
   end;
 
   sincronizandoAvulsa := False;
@@ -18120,7 +18373,15 @@ begin
 
   if not FileExists(pacoteAvulsaAtivo) then
   begin
-    limpaDiaAvulsa;
+    //SEM PACOTE MAS COM CONTEÚDO é Avulsa montada à mão -- ou vinda de uma
+    //versão em que isso se perdia. Em vez de esvaziar, pede a sincronização,
+    //que cria o pacote a partir dela: é o que faz a Avulsa de quem já está
+    //nesse estado ser RECUPERADA em vez de apagada na primeira abertura
+    //depois da atualização.
+    if avulsaTemConteudo
+      then pedeSincronizaAvulsa
+      else limpaDiaAvulsa;
+
     Exit;
   end;
 
@@ -18287,6 +18548,7 @@ var
   nomes, origens, avisos, pastas, semArquivo: TStringList;
   i, k: Integer;
   dirOrig, absoluto, nomePacote, destino, sugestao: string;
+  prog: TProgressoLongo;
 begin
   Result := False;
 
@@ -18407,7 +18669,12 @@ begin
       destino := destino + '.llja';
 
     try
-      gravaLlja(destino, lit.comoJson(True), nomes, origens);
+      prog := TProgressoLongo.Create('Exportando a liturgia...');
+      try
+        gravaLlja(destino, lit.comoJson(True), nomes, origens, prog.anda);
+      finally
+        prog.Free;
+      end;
     except
       on E: Exception do
       begin
