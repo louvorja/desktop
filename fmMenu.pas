@@ -2268,6 +2268,10 @@ type
     FLitCache: TCustomIniFile;
     FLitSelo: string;
 
+    //A lista de imagens das duas notas musicais. Criada na primeira vez que
+    //um item de música é desenhado e liberada no FormDestroy.
+    FNotasMusica: TbsPngImageList;
+
     //Os componentes-modelo do item de liturgia já serializados, um
     //TMemoryStream por nome de modelo. Ver fluxoDoModelo.
     FModelosClonados: TStringList;
@@ -2376,6 +2380,11 @@ type
     //permite montar a lista sem o OnClick do checkbox gravar o arquivo.
     procedure pintaMarcacaoItemLiturgia(panel: TPanel;
       titulo, subtitulo: TbsSkinStdLabel; marcado: Boolean);
+
+    //A NOTA MUSICAL do item de música: lista de imagens própria, montada em
+    //código. Ver o corpo.
+    function notasMusica: TbsPngImageList;
+    function indiceNotaMusical(fundo: TColor): Integer;
 
     //Junta o realinhamento e a pintura da lista num só. Ver o corpo.
     procedure travaRedesenho(c: TWinControl);
@@ -2554,6 +2563,9 @@ begin
 
   //Libera o documento em cache da liturgia.
   invalidaCacheLiturgia;
+
+  //A lista das notas musicais é nossa, criada em código (ver notasMusica).
+  FreeAndNil(FNotasMusica);
 
   //OwnsObjects, entao os TMemoryStream dos modelos vao com ela.
   FreeAndNil(FModelosClonados);
@@ -6514,6 +6526,127 @@ begin
   end;
 end;
 
+{ ------------------------------------- a nota musical do item de musica }
+
+//Os indices das duas notas na lista que o notasMusica monta. Sao a ORDEM em
+//que elas entram la, e por isso ficam aqui, visiveis para as duas rotinas:
+//a ordem de insercao e estas constantes sao a MESMA decisao, e separa-las
+//deixaria inverter uma sem a outra -- as notas trocariam de lugar sem erro
+//de compilacao.
+const
+  NOTA_CLARA_IDX  = 0;   //para fundo escuro
+  NOTA_ESCURA_IDX = 1;   //para fundo claro
+
+//A NOTA MUSICAL do item de musica, em lista de imagens propria.
+//
+//O icone era o LOGOTIPO DA COLETANEA, escolhido pelo subtipo (47 Hinario,
+//46 Novo Tempo, 45 Diversas, 60 generico). Duas coisas erradas:
+//
+//  - de significado: aquilo diz DE ONDE A MUSICA VEIO, que nao e o que o
+//    item e -- e o subtitulo ja diz isso por escrito;
+//  - de contraste: foram desenhados para o fundo escuro fixo que o
+//    lit_modItem_bticon tinha no .dfm ($004F0000), e esse quadrado hoje e A
+//    COR QUE O USUARIO ESCOLHEU para o item. Em item de cor clara eles
+//    somem.
+//
+//POR QUE LISTA PROPRIA, e nao dois itens novos no DM.ico_24x24:
+//
+//  - o DM.ico_24x24 mora no dmComponentes.dfm, que tem ~6,9 MB. Acrescentar
+//    dois icones ali significa a IDE reescrever o blob daquele arquivo
+//    inteiro, por dois PNG. Criando em codigo, a alteracao fica contida
+//    neste .pas;
+//  - e, se alguem tentar acrescentar editando o .dfm A MAO, nao funciona e
+//    nao avisa. O TbsPngImageView.Paint, no ramo do PngImageList, so desenha
+//    quando FImageIndex < FPngImageList.Count -- e esse Count e o da LISTA
+//    DE BITMAPS HERDADA do TCustomImageList, nao o do PngImages (conferido
+//    no fonte do componente: bspngimagelist.pas, Paint e
+//    TbsPngImageItem.Create). O blob "Bitmap = {...}" e lido DEPOIS do
+//    PngImages e repoe a lista herdada com as 109 de sempre, entao o Count
+//    fica em 109 e o quadrado sai VAZIO, sem erro nenhum. Pela IDE o Count
+//    acompanharia; a mao, nao.
+//
+//Aqui, criando em codigo, o PngImages.Add passa pelo InsertBitmap e o Count
+//acompanha.
+//
+//A geometria do PNG e a reamostragem do emoji U+266B numa grade de 24: nota
+//quase quadrada ocupando a grade inteira, barra inclinada e cabecas em
+//alturas diferentes (na mesma altura elas encostam e viram um borrao). O
+//alfa tem 16 niveis.
+function TfmIndex.notasMusica: TbsPngImageList;
+const
+  //24x24 RGBA. A clara e para fundo escuro; a escura, para fundo claro.
+  NOTA_CLARA =
+    'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAAXNSR0IArs4c6QAAAARnQU1B' +
+    'AACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAADWSURBVEhL7ZXhDcIgEIUZwREcwREc' +
+    'wREcwRHcwBEcwREcxREcAd/XhIbgwWHLH5O+5GuaQu+9QDhCjHEtO3EUJ3EVuYL1Q8lBUOAi' +
+    'KHAXT/ESnpoGI/QfBm/Bkj3ET3uQiwI3QYGzYE/2wvuv28Aar5FrMzDJtRmY5BpmwJlIvSrX' +
+    'agM6KQewpi+DapIKnPCWZgM3iQEtw9Ns4CYxoLm1xPhk0JXEoFzGUlxUk0FXEgP2i1Zdim+E' +
+    'nubx6EpSAZN0hQK12M95TprkJllKenGTLMX8OI4YPo1Smxx1eIn4AAAAAElFTkSuQmCC';
+  NOTA_ESCURA =
+    'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAAXNSR0IArs4c6QAAAARnQU1B' +
+    'AACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAEESURBVEhL1dVhDcIwEAXgSUBCJSAB' +
+    'CUhAAhJwgAQkIAEpSEAC3Ftyy73ySnuDPzT5CBnvepctdFMp5VsbszN7czLPYFIFta3BBkeD' +
+    'DS7mZu4mbqZ8bKAKsv6jwcPgll1N6hnEIDY4G2xwMHgmWL264Qbq9xaqUwFHwQSqUwFHwQSq' +
+    'UwFHwQSqUwFHwQSqUwFHwQSqUwFHwQSqUwFHwQ4sP6uoToUdBRtwkuIPGLPRWwMsOUkD/uEx' +
+    'V1sadCcRcGSobLQ06E4i4HBTWYff5wZDkwj1bazhRTU3GJpEwMJRXedxDUPPOXwMTdKA5a9Q' +
+    'wF54nkvGQ91J1vIvWB8nWUte/J0yvQDcY7mCixSZ6gAAAABJRU5ErkJggg==';
+  LADO = 24;
+
+  procedure acrescenta(lista: TbsPngImageList; const b64: string);
+  var
+    fluxo: TBytesStream;
+  begin
+    fluxo := TBytesStream.Create(TNetEncoding.Base64.DecodeStringToBytes(b64));
+    try
+      TbsPngImageItem(lista.PngImages.Add).PngImage.LoadFromStream(fluxo);
+    finally
+      fluxo.Free;
+    end;
+  end;
+
+var
+  lista: TbsPngImageList;
+begin
+  if Assigned(FNotasMusica) then
+    Exit(FNotasMusica);
+
+  //So publica o campo com a lista PRONTA: se um acrescenta levantasse, o
+  //campo ficaria nao-nil com meia lista dentro e o Exit(FNotasMusica) acima
+  //devolveria isso pelo resto da sessao -- e ai o quadrado ficaria vazio,
+  //calado, que e o modo de falha que esta rotina existe para evitar.
+  lista := TbsPngImageList.Create(Self);
+
+  //ANTES de acrescentar: o InsertBitmap usa o Width/Height da lista, e o
+  //DoDraw desenha no retangulo dela.
+  lista.Width := LADO;
+  lista.Height := LADO;
+
+  //A ORDEM AQUI e o que define NOTA_CLARA_IDX e NOTA_ESCURA_IDX.
+  acrescenta(lista, NOTA_CLARA);
+  acrescenta(lista, NOTA_ESCURA);
+
+  FNotasMusica := lista;
+  Result := lista;
+end;
+
+//Qual das duas notas sobre este fundo. Mesma conta do contraste de texto.
+//
+//TColor e $00BBGGRR: o VERMELHO esta no byte BAIXO. Trocar a ordem faz a
+//conta PARECER certa e dar o resultado invertido em cor saturada.
+function TfmIndex.indiceNotaMusical(fundo: TColor): Integer;
+var
+  v: Longint;
+  lum: Integer;
+begin
+  v := ColorToRGB(fundo);
+  lum := ((v and $FF) * 30 + ((v shr 8) and $FF) * 59 +
+          ((v shr 16) and $FF) * 11) div 100;
+
+  if (lum < 128)
+    then Result := NOTA_CLARA_IDX
+    else Result := NOTA_ESCURA_IDX;
+end;
+
 procedure TfmIndex.carregaItemLiturgia(item: string; ordem: integer);
 var
   i: integer;
@@ -6647,13 +6780,22 @@ begin
 
   if (tipo = 'musica') and Assigned(imgIcone) then
   begin
-    if (subtipo = 'hasd')
-      then imgIcone.ImageIndex := 47
-    else if (subtipo = 'ja')
-      then imgIcone.ImageIndex := 46
-    else if (subtipo = 'div')
-      then imgIcone.ImageIndex := 45
-    else imgIcone.ImageIndex := 60;
+    //NOTA MUSICAL, e nao mais o logotipo da coletanea de onde a musica veio
+    //(era 47 Hinario, 46 Novo Tempo, 45 Diversas, 60 generico). Ver
+    //notasMusica: aqueles icones carregam a cor deles e foram desenhados
+    //para o fundo escuro fixo que o quadrado tinha no .dfm -- hoje esse
+    //quadrado e a cor que o usuario escolheu, e em cor clara eles somem.
+    //
+    //Sao duas notas porque num TbsPngImageView A COR E DO PNG: a escolha e
+    //pela luminancia da cor do item.
+    //
+    //A LISTA PRIMEIRO, e a ordem importa: PngImageList e escrita direta no
+    //campo (read FPngImageList write FPngImageList), sem setter e sem
+    //repintar; quem repinta e o SetImageIndex. Invertendo as duas, o indice
+    //seria aplicado enquanto a lista ainda e a ico_24x24 herdada do clone,
+    //e o quadrado ficaria com o icone errado ate o proximo repaint.
+    imgIcone.PngImageList := notasMusica;
+    imgIcone.ImageIndex := indiceNotaMusical(corItem);
 
     //Lia o lerParam(item, 'musica') DUAS vezes na mesma decisao;
     //agora e uma leitura, guardada aqui.
