@@ -7244,7 +7244,7 @@ begin
   //A guia Avulsa nao e dia da semana nenhum, entao nao ha ocorrencia a
   //calcular: o unico ancoradouro que faz sentido ali e hoje. Sem isto a
   //conta devolveria uma data arbitraria para o dia 8.
-  if (dia < PRIMEIRO_DIA) or (dia > 7) then
+  if not RegrasDoDia(dia).temDataDeCulto then
     Exit(agora);
 
   deslocamento := dia - DayOfWeek(agora);
@@ -13017,7 +13017,7 @@ var
 begin
   //Guarda para o clique que venha de outro caminho que não o botão: ver o
   //porquê em ajustaCopiaSelecionados.
-  if regrasDoDiaAberto.seletorNaPastaDoPacote then
+  if regrasDoDiaAberto.reconstroiDoPacote then
   begin
     Application.MessageBox(PChar(
       'Não é possível copiar itens da liturgia avulsa para outro dia.' + #13#10 +
@@ -14553,7 +14553,7 @@ end;
 //sincronização copia o arquivo para dentro do pacote.
 procedure TfmIndex.ajustaCopiaSelecionados;
 begin
-  btCopiaLitSel.Enabled := not regrasDoDiaAberto.seletorNaPastaDoPacote;
+  btCopiaLitSel.Enabled := not regrasDoDiaAberto.reconstroiDoPacote;
 
   if btCopiaLitSel.Enabled then
     btCopiaLitSel.Hint := ''

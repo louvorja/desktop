@@ -99,8 +99,9 @@ type
     aceitaDiretorio: Boolean;
     //Os arquivos dos itens vem de um pacote e sao reextraidos sob demanda?
     reconstroiDoPacote: Boolean;
-    //Alteracao na liturgia deste dia e regravada dentro do pacote?
-    sincronizaNoPacote: Boolean;
+    //Nao ha "sincronizaNoPacote" aqui: a regravacao do pacote nunca
+    //perguntou o numero do dia -- quem a dispara grava sempre o dia 8, e a
+    //guarda dela e o avulsaTemConteudo. Propriedade sem consumidor apodrece.
     //O seletor de arquivo abre na pasta do pacote?
     seletorNaPastaDoPacote: Boolean;
     //Resolve data de culto (e o que o item agendado usa para achar o arquivo)?
@@ -423,7 +424,6 @@ begin
     Result.ehDaSemana := False;
     Result.aceitaDiretorio := False;
     Result.reconstroiDoPacote := True;
-    Result.sincronizaNoPacote := True;
     Result.seletorNaPastaDoPacote := True;
     //Nao e dia da semana nenhum, entao nao ha ocorrencia a calcular. O
     //dataDoDiaLiturgia devolve hoje para ela, pelo mesmo motivo.
@@ -439,7 +439,6 @@ begin
     Result.ehDaSemana := (dia >= PRIMEIRO_DIA) and (dia <= 7);
     Result.aceitaDiretorio := True;
     Result.reconstroiDoPacote := False;
-    Result.sincronizaNoPacote := False;
     Result.seletorNaPastaDoPacote := False;
     Result.temDataDeCulto := Result.ehDaSemana;
     Result.aceitaItemAgendado := Result.temDataDeCulto;
