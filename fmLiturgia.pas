@@ -9,7 +9,9 @@ uses
   bsdbctrls, bsribbon, Data.DB, Data.Win.ADODB, bsColorCtrls, StrUtils, ShellApi,
   Vcl.DBCtrls, FireDAC.Stan.Intf, FireDAC.Stan.Option, FireDAC.Stan.Param,
   FireDAC.Stan.Error, FireDAC.DatS, FireDAC.Phys.Intf, FireDAC.DApt.Intf,
-  FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, FireDAC.Comp.Client;
+  FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, FireDAC.Comp.Client,
+  //TRegrasDoDia: as propriedades do dia aberto.
+  uLiturgiaTroca;
 
 type
   TfLiturgia = class(TForm)
@@ -80,6 +82,7 @@ type
   private
     { Private declarations }
     procedure ajustaOpcoesArquivo;
+    function ehAgendadoJaGravado: Boolean;
   public
     { Public declarations }
     id: string;
@@ -100,6 +103,22 @@ const
     'Na guia Avulsa só é possível usar arquivos, não pastas.'#13#10#13#10 +
     'A liturgia avulsa é guardada dentro do pacote .llja, e uma pasta não '
     + 'pode viajar dentro dele.';
+
+  AVISO_SEM_AGENDADO =
+    'Na guia Avulsa não é possível usar itens agendados.'#13#10#13#10 +
+    'O item agendado procura o arquivo pela data do culto, e a liturgia '
+    + 'avulsa não pertence a nenhum dia da semana.';
+
+  //O indice de cada tipo no cbItens. Estavam no corpo do cbItensChange e
+  //subiram para ca porque agora mais de um metodo precisa deles -- sem isso o
+  //portao do btAddClick teria um 3 solto, que e justamente o acoplamento por
+  //numero que esta lista existe para nomear.
+  IDX_ANOTACAO       = 0;
+  IDX_ARQUIVO        = 1;
+  IDX_CATEGORIA      = 2;
+  IDX_ITENSAGENDADOS = 3;
+  IDX_MUSICA         = 4;
+  IDX_SITE           = 5;
 
 procedure TfLiturgia.edtDiretorioEnter(Sender: TObject);
 begin
@@ -127,6 +146,20 @@ begin
   fmIndex.abrirArquivo(urlSite.Text);
 end;
 
+//Este item JA esta gravado como agendado?
+//
+//E o que separa "criar" de "editar". Um agendado que ja exista na Avulsa --
+//criado antes desta regra -- continua totalmente editavel: da para trocar a
+//cor, o nome, ou apaga-lo. O que a recusa barra e passar a EXISTIR um ali, e
+//por isso ela olha o tipo GRAVADO e nao so o campo id: trocar o tipo de um
+//item existente PARA agendado tambem e criar um, e cai na recusa.
+function TfLiturgia.ehAgendadoJaGravado: Boolean;
+begin
+  Result := (Trim(id) <> '') and
+            (fmIndex.lerParam(id, 'tipo', '', fmIndex.arq_liturgia) =
+             'itensagendados');
+end;
+
 //Na guia Avulsa só arquivo: a liturgia mora dentro do .llja, e a
 //sincronização copia para dentro do pacote o arquivo que o item aponta --
 //o que não existe para diretório. Um item de pasta ficaria preso a esta
@@ -136,7 +169,8 @@ procedure TfLiturgia.ajustaOpcoesArquivo;
 var
   avulsa: Boolean;
 begin
-  avulsa := fmIndex.liturgiaAvulsaAberta;
+  //Pergunta a PROPRIEDADE do dia, nao o numero dele: ver TRegrasDoDia.
+  avulsa := not fmIndex.regrasDoDiaAberto.aceitaDiretorio;
 
   bsSkinSpeedButton3.Visible := not avulsa;
 
@@ -151,7 +185,7 @@ var
 begin
   //O botão fica oculto na Avulsa; a guarda é barata e cobre o clique que
   //venha de outro caminho.
-  if fmIndex.liturgiaAvulsaAberta then
+  if not fmIndex.regrasDoDiaAberto.aceitaDiretorio then
   begin
     Application.MessageBox(AVISO_SEM_PASTA, fmIndex.titulo,
                            mb_ok + MB_ICONEXCLAMATION);
@@ -208,6 +242,20 @@ begin
     Exit;
   end;
 
+  //A MESMA RECUSA DA ESCOLHA DO TIPO, aqui como portao: este e o unico ponto
+  //que de fato grava o item, e a tela pode ser alcancada com o tipo ja
+  //escolhido por quem a abriu. Vem ANTES da cobranca da categoria logo abaixo
+  //-- nao faz sentido exigir que ele escolha uma para recusar em seguida.
+  if (cbItens.ItemIndex = IDX_ITENSAGENDADOS) and
+     (not fmIndex.regrasDoDiaAberto.aceitaItemAgendado) and
+     (not ehAgendadoJaGravado) then
+  begin
+    Application.MessageBox(AVISO_SEM_AGENDADO, fmIndex.titulo,
+                           mb_ok + MB_ICONEXCLAMATION);
+    if cbItens.CanFocus then cbItens.SetFocus;
+    Exit;
+  end;
+
   if (pnlItensAgendados.Visible) and (trim(dblItem.KeyValue) = '') then
   begin
     application.MessageBox('Escolha o item!', fmIndex.titulo, mb_ok + MB_ICONEXCLAMATION);
@@ -222,12 +270,12 @@ begin
 
   tipo := '';
   case cbItens.ItemIndex of
-    0: tipo := 'anotacao';
-    1: tipo := 'arquivo';
-    2: tipo := 'categoria';
-    3: tipo := 'itensagendados';
-    4: tipo := 'musica';
-    5: tipo := 'site';
+    IDX_ANOTACAO:       tipo := 'anotacao';
+    IDX_ARQUIVO:        tipo := 'arquivo';
+    IDX_CATEGORIA:      tipo := 'categoria';
+    IDX_ITENSAGENDADOS: tipo := 'itensagendados';
+    IDX_MUSICA:         tipo := 'musica';
+    IDX_SITE:           tipo := 'site';
   end;
 
   Add('tipo', tipo);
@@ -268,7 +316,7 @@ begin
 
     //O botão de diretório não aparece na Avulsa, mas o caminho pode ter
     //sido digitado ou vir de um arrastar-e-soltar. Ver ajustaOpcoesArquivo.
-    if fmIndex.liturgiaAvulsaAberta and
+    if not fmIndex.regrasDoDiaAberto.aceitaDiretorio and
        ((Copy(param, Length(param), 1) = PathDelim) or
         DirectoryExists(param)) then
     begin
@@ -362,16 +410,32 @@ begin
 end;
 
 procedure TfLiturgia.cbItensChange(Sender: TObject);
-const
-  IDX_ANOTACAO       = 0;
-  IDX_ARQUIVO        = 1;
-  IDX_ITENSAGENDADOS = 3;
-  IDX_MUSICA         = 4;
-  IDX_SITE           = 5;
 var
   idx: Integer;
 begin
   idx := cbItens.ItemIndex;
+
+  //ITEM AGENDADO NAO CABE NUM DIA SEM DATA DE CULTO -- ver o comentario no
+  //RegrasDoDia. Pergunta a PROPRIEDADE do dia, nao o numero dele.
+  //
+  //A recusa e aqui, na escolha do tipo, e nao so no salvar: deixar o painel
+  //aparecer seria convidar o operador a escolher a categoria para depois
+  //dizer que nao da.
+  if (idx = IDX_ITENSAGENDADOS) and
+     (not fmIndex.regrasDoDiaAberto.aceitaItemAgendado) and
+     (not ehAgendadoJaGravado) then
+  begin
+    //Volta para "nenhum tipo", que e estado legitimo -- o btAddClick ja cobra
+    //"Escolha o tipo de item!". NAO da para voltar ao tipo anterior: se ele
+    //fosse o proprio agendado (item antigo sendo editado), a atribuicao
+    //reentraria aqui e recursaria, porque atribuir ItemIndex num combo
+    //skinned DISPARA o OnChange (armadilha do BusinessSkinForm). Com -1 a
+    //reentrada cai no "if idx < 0 then Exit" e morre ali.
+    cbItens.ItemIndex := -1;
+    Application.MessageBox(AVISO_SEM_AGENDADO, fmIndex.titulo,
+                           mb_ok + MB_ICONEXCLAMATION);
+    Exit;
+  end;
 
   pnlAnotacoes.Visible      := (idx = IDX_ANOTACAO);
   pnlArquivo.Visible        := (idx = IDX_ARQUIVO);

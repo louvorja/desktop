@@ -2102,7 +2102,11 @@ type
     function openDialog(tipo:string = '';filtros:string = '';param:string = '';multiplos:boolean = False;diretorio_inicial:string = '';titulo_dialog: string = '';nome_arquivo:string = ''):string;
     function saveDialog(tipo:string = '';filtros:string = '';param:string = '';diretorio_inicial:string = '';titulo_dialog: string = '';nome_arquivo:string = ''):string;
     function pastaInicialSeletorLiturgia: string;
-    function liturgiaAvulsaAberta: Boolean;
+    //Devolve o REGISTRO, e nao um booleano: quem pergunta quer saber se
+    //aquele dia aceita diretorio ou onde o seletor abre, nao qual e o numero
+    //dele. Substituiu o liturgiaAvulsaAberta, que obrigava quem chamava a
+    //saber que a Avulsa existe. Ver TRegrasDoDia no uLiturgiaTroca.
+    function regrasDoDiaAberto: TRegrasDoDia;
     procedure bsSkinButton43Click(Sender: TObject);
     procedure bsAppMenu1Items7Click(Sender: TObject);
     procedure btExecSQLClick(Sender: TObject);
@@ -6792,7 +6796,7 @@ begin
 
   //Sob demanda, so quando a Avulsa e aberta: extrair na abertura do
   //programa pagaria o custo toda vez, inclusive para quem nao vai usar.
-  if (semana = DIA_AVULSA) then
+  if RegrasDoDia(semana).reconstroiDoPacote then
     garanteArquivosAvulsa;
 
   itens := TStringList.Create;
@@ -7240,7 +7244,7 @@ begin
   //A guia Avulsa nao e dia da semana nenhum, entao nao ha ocorrencia a
   //calcular: o unico ancoradouro que faz sentido ali e hoje. Sem isto a
   //conta devolveria uma data arbitraria para o dia 8.
-  if (dia < PRIMEIRO_DIA) or (dia > 7) then
+  if not RegrasDoDia(dia).temDataDeCulto then
     Exit(agora);
 
   deslocamento := dia - DayOfWeek(agora);
@@ -13013,7 +13017,7 @@ var
 begin
   //Guarda para o clique que venha de outro caminho que não o botão: ver o
   //porquê em ajustaCopiaSelecionados.
-  if liturgiaAvulsaAberta then
+  if regrasDoDiaAberto.reconstroiDoPacote then
   begin
     Application.MessageBox(PChar(
       'Não é possível copiar itens da liturgia avulsa para outro dia.' + #13#10 +
@@ -14549,7 +14553,7 @@ end;
 //sincronização copia o arquivo para dentro do pacote.
 procedure TfmIndex.ajustaCopiaSelecionados;
 begin
-  btCopiaLitSel.Enabled := not liturgiaAvulsaAberta;
+  btCopiaLitSel.Enabled := not regrasDoDiaAberto.reconstroiDoPacote;
 
   if btCopiaLitSel.Enabled then
     btCopiaLitSel.Hint := ''
@@ -18243,17 +18247,16 @@ function TfmIndex.pastaInicialSeletorLiturgia: string;
 begin
   Result := '';
 
-  if (diaLiturgiaAberto = DIA_AVULSA) and
+  if regrasDoDiaAberto.seletorNaPastaDoPacote and
      DirectoryExists(pastaArquivosAvulsa) then
     Result := pastaArquivosAvulsa;
 end;
 
-//A guia Avulsa mora dentro do .llja. Serve ao fmLiturgia, que precisa saber
-//disso para não oferecer o que não cabe num pacote de arquivos -- o
-//diaLiturgiaAberto é private.
-function TfmIndex.liturgiaAvulsaAberta: Boolean;
+//As propriedades do dia aberto. Ver TRegrasDoDia: no lugar de espalhar
+//"este dia e o 8?", pergunta-se a propriedade.
+function TfmIndex.regrasDoDiaAberto: TRegrasDoDia;
 begin
-  Result := (diaLiturgiaAberto = DIA_AVULSA);
+  Result := RegrasDoDia(diaLiturgiaAberto);
 end;
 
 //Pasta onde os arquivos do pacote ficam depois de extraidos.
@@ -19125,8 +19128,8 @@ begin
     if not confirmaExportacaoLlja(avisos, pastas, semArquivo) then
       Exit;
 
-    //A Avulsa nao e dia da semana, entao nao ha data de culto para o nome.
-    if (dia = DIA_AVULSA) then
+    //Dia sem data de culto (a Avulsa) nao tem data para o nome.
+    if not RegrasDoDia(dia).temDataDeCulto then
       sugestao := 'Liturgia ' + NOMES_DIAS[dia] + '.llja'
     else
       sugestao := 'Liturgia ' + NOMES_DIAS[dia] + ' ' +
