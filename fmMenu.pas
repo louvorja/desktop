@@ -1867,6 +1867,8 @@ type
     procedure bsSkinSpeedButton37Click(Sender: TObject);
     procedure sTabSheet12Show(Sender: TObject);
     procedure sTabSheet14Show(Sender: TObject);
+    procedure btLitParaJsonClick(Sender: TObject);
+    procedure btLitParaIniClick(Sender: TObject);
     procedure slbTabelasListBoxClick(Sender: TObject);
     procedure bsSkinButton15Click(Sender: TObject);
     procedure DBGridDrawColumnCell(Sender: TObject; const Rect: TRect; DataCol: Integer; Column: TbsColumn; State: TGridDrawState);
@@ -2280,6 +2282,12 @@ type
     //destroi. Ver o laco do desenhaLiturgia.
     FPaineisApagados: TStringList;
 
+    //Travas da conversão do INI para JSON (ver garanteLiturgiaEmJson).
+    convertendoLiturgia: Boolean;
+    //Depois de uma falha o programa desiste pela sessão: avisar a cada
+    //alteração seria pior que o problema.
+    conversaoLiturgiaFalhou: Boolean;
+
     const
       VERSAO_MIN_BD: integer = 140;
       fonte: string = 'Arial Rounded MT Bold';
@@ -2367,6 +2375,18 @@ type
     //cache enquanto o selo não muda, e quem chama NÃO libera.
     function liturgiaParaLeitura: TCustomIniFile;
     procedure invalidaCacheLiturgia;
+
+    //Converte o liturgia.ja para liturgia.json. Ver o corpo: não é um
+    //conversor novo, é o mesmo TLiturgiaArq.copiaDe da exportação.
+    procedure garanteLiturgiaEmJson;
+
+    //Qual dos dois arquivos de liturgia está valendo. Vazio quando não há
+    //nenhum.
+    function arquivoLiturgiaAtual: string;
+
+    //O caminho inverso do garanteLiturgiaEmJson. Diagnóstico, pelo botão da
+    //guia do desenvolvedor.
+    procedure converteLiturgiaParaIni;
     function seloLiturgia: string;
 
     //O subtítulo de um item agendado: o arquivo que a data dele resolve.
@@ -7256,6 +7276,26 @@ begin
   Result := dir_dados + ChangeFileExt(arq_liturgia, '.json');
 end;
 
+//Qual dos dois arquivos de liturgia manda AGORA, ou '' quando nao existe
+//nenhum (instalacao nova, antes de a primeira liturgia ser montada).
+//
+//A ORDEM E A MESMA DO abreIniLiturgia, e tem de ser: uma tela de diagnostico
+//que mostrasse o arquivo que NAO esta sendo lido e pior que nao mostrar nada
+//-- ela seria usada justamente para entender por que a liturgia esta como
+//esta, e responderia pelo arquivo errado.
+function TfmIndex.arquivoLiturgiaAtual: string;
+begin
+  Result := caminhoLiturgiaJson;
+  if FileExists(Result) then
+    Exit;
+
+  Result := caminhoLiturgia;
+  if FileExists(Result) then
+    Exit;
+
+  Result := '';
+end;
+
 //Le o arquivo como texto, tolerando quem gravou em ANSI por fora.
 function TfmIndex.leTextoDeArquivo(const caminho: string): string;
 var
@@ -7439,6 +7479,270 @@ end;
 //  abreIniLiturgia, no topo                 -> cobre o apagaParam e o pacote
 //  importaArquivoLiturgia (DOIS pontos)     -> troca o arquivo por fora
 //  FormDestroy                              -> libera o objeto
+//Converte o liturgia.ja para liturgia.json, com copia de seguranca antes.
+//
+//POR QUE CONVERTER: o JSON de troca passou a ser O formato da liturgia -- e o
+//mesmo arquivo que a exportacao gera, o que o usuario pode colar em %APPDATA%
+//e o manifesto de dentro do .llja. Manter o INI vivo ao lado dele
+//indefinidamente e passivo: dois formatos, dois caminhos de leitura e de
+//gravacao, e cada recurso novo precisando funcionar nos dois.
+//
+//Nao e um conversor novo: usa o mesmo TLiturgiaArq.copiaDe que a exportacao
+//das configuracoes ja usa. E converte a liturgia INTEIRA -- os sete dias e a
+//Avulsa --, porque converter em parte criaria dois arquivos com metade da
+//liturgia cada um.
+//
+//E PROCEDURE, nao function: nao ha mais ninguem para quem devolver "nao faca
+//a alteracao", porque a alteracao ja aconteceu.
+procedure TfmIndex.garanteLiturgiaEmJson;
+var
+  origem, backup, destino, temp, marca: string;
+  doc: TMemIniFile;
+  saida: TLiturgiaArq;
+begin
+  if conversaoLiturgiaFalhou then
+    Exit;
+
+  //Duas travas, as duas zeradas em finally. Trava de reentrancia presa
+  //significa NENHUMA CONVERSAO FUTURA, EM SILENCIO, que e a pior das falhas
+  //justamente por ser calada.
+  //
+  //A segunda: a sincronizacao do pacote GRAVA na liturgia ao reapontar um
+  //item, e essa gravacao volta a passar por este funil.
+  if convertendoLiturgia or sincronizandoAvulsa then
+    Exit;
+
+  origem := caminhoLiturgia;
+  destino := caminhoLiturgiaJson;
+
+  //Nada a fazer: ou ja esta em JSON, ou nao ha INI nenhum.
+  if FileExists(destino) or not FileExists(origem) then
+    Exit;
+
+  convertendoLiturgia := True;
+  temp := '';
+  try
+    try
+      marca := FormatDateTime('yyyymmddhhnnsszzz', Now);
+      backup := origem + '.backup.' + marca;
+
+      //1. COPIA (nunca move): renomear nao e backup. Se o passo seguinte
+      //falhasse, o usuario ficaria sem arquivo nenhum no nome que o
+      //programa procura.
+      if not CopyFile(PChar(origem), PChar(backup), True) then
+        raise Exception.Create('não foi possível copiar o liturgia.ja');
+
+      //2. Confere que a copia existe e tem o MESMO TAMANHO. Sem isto o
+      //backup poderia ser um arquivo truncado, que e PIOR que nenhum: da a
+      //impressao de rede sem ser rede.
+      if not FileExists(backup) or (FileSize(backup) <> FileSize(origem)) then
+        raise Exception.Create('a cópia de segurança saiu incompleta');
+
+      //3. Backup ruim, nao converte: conversao sem rede e exatamente o que
+      //o backup existe para evitar. (Os dois raise acima.)
+
+      //4. Grava o JSON no .tmp e troca de uma vez.
+      temp := destino + '.convertendo.tmp';
+
+      doc := abreIniLiturgia;
+      try
+        saida := TLiturgiaArq.criaPara(temp);
+        try
+          saida.copiaDe(doc);
+          saida.UpdateFile;
+        finally
+          saida.Free;
+        end;
+      finally
+        doc.Free;
+      end;
+
+      if not FileExists(temp) then
+        raise Exception.Create('o liturgia.json não foi gerado');
+
+      if not MoveFileEx(PChar(temp), PChar(destino),
+                        MOVEFILE_REPLACE_EXISTING) then
+        raise Exception.Create('não foi possível gravar o liturgia.json');
+
+      temp := '';
+
+      //O arquivo autoritativo mudou no meio da sessao.
+      invalidaCacheLiturgia;
+
+      //5. E ai o original sai do caminho. O JSON tem precedencia na
+      //leitura, entao deixar o .ja no lugar e inofensivo ENQUANTO o JSON
+      //estiver legivel -- mas se um dia ele for considerado corrupto, a
+      //leitura cairia no INI DEFASADO sem ninguem perceber.
+      //
+      //Falha aqui nao desfaz a conversao (o JSON ja manda) e vai para o log.
+      if not RenameFile(origem, origem + '.convertido.' + marca) then
+        gravaLog('garanteLiturgiaEmJson: liturgia.ja convertido mas não ' +
+                 'pôde ser renomeado');
+
+      gravaLog('garanteLiturgiaEmJson: liturgia convertida para JSON ' +
+               '(backup em ' + ExtractFileName(backup) + ')');
+    except
+      on E: Exception do
+      begin
+        //FALHA NAO DESFAZ NADA E NAO BLOQUEIA NADA: a alteracao que
+        //disparou a conversao ja esta gravada, e o formato antigo continua
+        //sendo um que o programa le e grava. Nao ha o que perder.
+        try
+          if (temp <> '') and FileExists(temp) then
+            DeleteFile(PChar(temp));
+        except
+        end;
+
+        try
+          gravaLog('garanteLiturgiaEmJson: ' + E.ClassName + ' - ' + E.Message);
+        except
+        end;
+
+        //Avisa UMA VEZ e desiste pela sessao. Avisar em laco seria pior que
+        //o problema, e repetir a conversao da liturgia inteira a cada tecla
+        //num estado que ja falhou e trabalho jogado fora no pior momento
+        //possivel.
+        conversaoLiturgiaFalhou := True;
+
+        Application.MessageBox(PChar(
+          'Não foi possível converter o arquivo de liturgia para o novo ' +
+          'formato: ' + E.Message + '.' + sLineBreak + sLineBreak +
+          'Nada foi perdido -- a liturgia continua funcionando no formato ' +
+          'atual, e a conversão será tentada de novo na próxima vez que o ' +
+          'programa for aberto.'),
+          TITULO, mb_ok + MB_ICONEXCLAMATION);
+      end;
+    end;
+  finally
+    convertendoLiturgia := False;
+  end;
+end;
+
+//Converte a liturgia de volta para o INI -- o caminho inverso do
+//garanteLiturgiaEmJson. E DIAGNOSTICO, pelo botao da guia de desenvolvedor:
+//serve para ver a mesma liturgia no formato antigo, ou para destravar uma
+//liturgia cujo JSON nao esteja sendo lido.
+//
+//NAO BASTA GRAVAR O .ja: o JSON tem precedencia na leitura (abreIniLiturgia),
+//entao deixar os dois no lugar faria o botao parecer nao ter feito nada. Por
+//isso o JSON SAI DO CAMINHO, com o mesmo cuidado que a importacao do formato
+//antigo ja toma nas configuracoes.
+//
+//ENQUANTO O GATILHO AUTOMATICO ESTIVER DESLIGADO (ver liturgiaAlterada), a
+//conversao DURA: o programa passa a ler e gravar no .ja, e fica nele. Quando
+//ele for ligado, no PR proprio, esta conversao passa a valer so ate a proxima
+//alteracao da liturgia -- e **a mensagem do fim tem de mudar junto**, senao ela
+//passa a mentir. Um aviso errado e pior que nenhum: o desenvolvedor usaria o
+//resultado como se fosse permanente, ou concluiria que a volta e um defeito.
+procedure TfmIndex.converteLiturgiaParaIni;
+var
+  doc: TLiturgiaArq;
+  destino, temp, marca: string;
+  texto: TStringList;
+begin
+  if not FileExists(caminhoLiturgiaJson) then
+  begin
+    Application.MessageBox(
+      'A liturgia já está no formato INI -- não há liturgia.json para converter.',
+      TITULO, mb_ok + MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  //Le pelo caminho de sempre: JSON ilegivel ja e posto de lado la, e devolver
+  //nil aqui e a resposta certa -- converter um documento vazio APAGARIA a
+  //liturgia, que e exatamente o oposto do que este botao existe para fazer.
+  doc := leLiturgiaJson;
+  if (doc = nil) then
+  begin
+    Application.MessageBox(
+      'Não foi possível ler o liturgia.json. Nada foi alterado.',
+      TITULO, mb_ok + MB_ICONEXCLAMATION);
+    Exit;
+  end;
+
+  marca := FormatDateTime('yyyymmddhhnnsszzz', Now);
+  destino := caminhoLiturgia;
+  temp := destino + '.convertendo.tmp';
+
+  try
+    try
+      //UTF-8 COM BOM, que e o que o garanteUtf8Liturgia e o abreIniLiturgia
+      //esperam encontrar: sem o BOM o LoadFromFile cairia no CP1252 e os
+      //acentos da liturgia iriam embora.
+      texto := TStringList.Create;
+      try
+        texto.Text := doc.comoIni;
+        texto.SaveToFile(temp, TEncoding.UTF8);
+      finally
+        texto.Free;
+      end;
+
+      if not FileExists(temp) then
+        raise Exception.Create('o liturgia.ja não foi gerado');
+
+      //Troca de uma vez, como o gravaLiturgiaJson: liturgia pela metade e pior
+      //que conversao que nao aconteceu.
+      if not MoveFileEx(PChar(temp), PChar(destino),
+                        MOVEFILE_REPLACE_EXISTING) then
+        raise Exception.Create('não foi possível gravar o liturgia.ja');
+
+      temp := '';
+
+      //Se este passo falhar a conversao NAO VALEU: o JSON continua mandando
+      //na leitura, e o .ja recem-gravado e ignorado. Por isso e raise, e nao
+      //um aviso no log -- o inverso do que o garanteLiturgiaEmJson faz no
+      //passo equivalente, onde o arquivo novo ja manda.
+      if not RenameFile(caminhoLiturgiaJson,
+                        caminhoLiturgiaJson + '.convertido.' + marca) then
+        raise Exception.Create('o liturgia.ja foi gravado, mas o ' +
+          'liturgia.json não pôde sair do caminho, e é ele que continua ' +
+          'sendo lido');
+
+      //O arquivo autoritativo mudou no meio da sessão.
+      invalidaCacheLiturgia;
+
+      //A conversao automatica desistiu nesta sessao por ter falhado? O
+      //desenvolvedor acabou de escolher o INI de proposito, entao voltar a
+      //tentar na proxima alteracao e o comportamento normal.
+      conversaoLiturgiaFalhou := False;
+
+      gravaLog('converteLiturgiaParaIni: liturgia convertida para INI');
+
+      LiturgiaCalendarClick(nil);
+
+      //O TEXTO ACOMPANHA O GATILHO: com ele desligado a conversão fica, e
+      //dizer que ela se desfaz seria mentira. Ao ligar o gatilho, trocar por
+      //"qualquer alteração converte ela de volta para JSON automaticamente".
+      Application.MessageBox(
+        'Liturgia convertida para o formato INI (liturgia.ja).' +
+        sLineBreak + sLineBreak +
+        'O programa passa a ler e gravar neste arquivo. O liturgia.json foi ' +
+        'guardado ao lado, com ".convertido" no nome.',
+        TITULO, mb_ok + MB_ICONINFORMATION);
+    except
+      on E: Exception do
+      begin
+        try
+          if (temp <> '') and FileExists(temp) then
+            DeleteFile(PChar(temp));
+        except
+        end;
+
+        try
+          gravaLog('converteLiturgiaParaIni: ' + E.ClassName + ' - ' +
+                   E.Message);
+        except
+        end;
+
+        Application.MessageBox(PChar('Não foi possível converter: ' +
+          E.Message + '.'), TITULO, mb_ok + MB_ICONEXCLAMATION);
+      end;
+    end;
+  finally
+    doc.Free;
+  end;
+end;
+
 procedure TfmIndex.invalidaCacheLiturgia;
 begin
   FLitSelo := '';
@@ -14579,10 +14883,59 @@ begin
 end;
 
 procedure TfmIndex.sTabSheet14Show(Sender: TObject);
+var
+  arq: string;
 begin
-  mmLiturgia.Lines.LoadFromFile(dir_dados + 'liturgia.ja');
+  arq := arquivoLiturgiaAtual;
+
+  if (arq = '') then
+  begin
+    mmLiturgia.Lines.Text := '[não há arquivo de liturgia em ' + dir_dados + ']';
+    Exit;
+  end;
+
+  //As duas primeiras linhas sao cabecalho DA GUIA, nao do arquivo: com dois
+  //arquivos possiveis, saber qual esta na tela e o ponto da correcao.
+  mmLiturgia.Lines.Text := '; arquivo lido: ' + arq + sLineBreak + sLineBreak +
+                           leTextoDeArquivo(arq);
 end;
 
+//Converter para JSON e o garanteLiturgiaEmJson, nao um conversor proprio: um
+//caminho de codigo so. Ele nao faz nada quando o JSON ja existe, que e
+//justamente o unico estado em que este botao nao tem o que fazer.
+//
+//Zera o conversaoLiturgiaFalhou antes: a desistencia da sessao existe para nao
+//avisar em laco a cada tecla, e quem aperta o botao esta PEDINDO a tentativa.
+procedure TfmIndex.btLitParaJsonClick(Sender: TObject);
+begin
+  if FileExists(caminhoLiturgiaJson) then
+  begin
+    Application.MessageBox('A liturgia já está no formato JSON.',
+                           TITULO, mb_ok + MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  if not FileExists(caminhoLiturgia) then
+  begin
+    Application.MessageBox('Não há arquivo de liturgia para converter.',
+                           TITULO, mb_ok + MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  conversaoLiturgiaFalhou := False;
+  garanteLiturgiaEmJson;
+
+  //Sem mensagem de sucesso propria: o garanteLiturgiaEmJson avisa quando
+  //falha, e o resultado aparece na propria guia.
+  LiturgiaCalendarClick(nil);
+  sTabSheet14Show(nil);
+end;
+
+procedure TfmIndex.btLitParaIniClick(Sender: TObject);
+begin
+  converteLiturgiaParaIni;
+  sTabSheet14Show(nil);
+end;
 procedure TfmIndex.sTabSheet15Show(Sender: TObject);
 var
   i: integer;
