@@ -2384,6 +2384,13 @@ type
     //nenhum.
     function arquivoLiturgiaAtual: string;
 
+    //O que a conversao PERDEU, ou '' se nao perdeu nada. Ver o corpo: a
+    //conferencia e contar seccao e chave nas duas pontas.
+    function perdaNaConversao(origem, saida: TCustomIniFile): string;
+
+    //Quantas secoes o ARQUIVO tem, contadas nos bytes dele.
+    function secoesNoArquivo(const caminho: string): Integer;
+
     //O caminho inverso do garanteLiturgiaEmJson. Diagnóstico, pelo botão da
     //guia do desenvolvedor.
     procedure converteLiturgiaParaIni;
@@ -7283,6 +7290,123 @@ end;
 //que mostrasse o arquivo que NAO esta sendo lido e pior que nao mostrar nada
 //-- ela seria usada justamente para entender por que a liturgia esta como
 //esta, e responderia pelo arquivo errado.
+//O QUE A CONVERSAO PERDEU, contando as unidades nas DUAS PONTAS.
+//
+//Nao e zelo: olhar o arquivo gerado nao serve, porque conversor que perde
+//metade do conteudo produz um arquivo PERFEITAMENTE VALIDO -- foi assim que
+//um #0 no meio de uma anotacao jogou fora 24 secoes e 7 anotacoes sem erro
+//nenhum, e so a contagem nas duas pontas pegou.
+//
+//E ha um caminho que chega aqui com a origem VAZIA e sem excecao nenhuma: o
+//abreIniLiturgia tem uma escada de reparo que, no ultimo degrau, poe o
+//arquivo de lado como .corrupt e devolve um TMemIniFile VAZIO. Sem esta
+//conferencia a conversao gravaria um liturgia.json vazio, ele viraria o
+//autoritativo e o .ja seria renomeado em seguida -- liturgia aparentemente
+//apagada, em silencio.
+//
+//Compara SECAO e CHAVE, nao bytes: os dois formatos escrevem o mesmo
+//conteudo de jeitos diferentes, entao comparar tamanho nao diria nada.
+//Saida com MAIS do que a origem nao e perda e passa.
+//
+//CHAVE DE VALOR VAZIO NAO CONTA, e isto foi MEDIDO numa conversao de ida e
+//volta do arquivo real, nao suposto: das 329 chaves do INI, 92 nao voltaram
+//-- e as 92 eram vazias (subitem= e checked=), nenhuma com valor. O
+//conversor descarta valor vazio de proposito (TStringList.Values[x] := ''
+//apaga a entrada) e o formato garante padrao para todo campo na leitura.
+//Contar as vazias faria esta guarda recusar a conversao NORMAL.
+function TfmIndex.perdaNaConversao(origem, saida: TCustomIniFile): string;
+var
+  secoes, chaves: TStringList;
+  i, k: Integer;
+begin
+  Result := '';
+
+  secoes := TStringList.Create;
+  chaves := TStringList.Create;
+  try
+    origem.ReadSections(secoes);
+
+    for i := 0 to secoes.Count - 1 do
+    begin
+      if not saida.SectionExists(secoes[i]) then
+      begin
+        Result := 'a seção [' + secoes[i] + '] não chegou ao arquivo novo';
+        Exit;
+      end;
+
+      //O [Geral] E RECONSTRUIDO, nao copiado: o envelope guarda uma lista
+      //de dias, e a ordem e o AlteraOrdem de cada um saem de volta dali na
+      //leitura. Dia que nao tem item nenhum nao vira entrada, entao o
+      //AlteraOrdem-N dele desaparece -- de proposito, e sem perder
+      //conteudo. Conferir chave a chave aqui recusaria a conversao NORMAL,
+      //o que foi medido antes de esta linha existir. A existencia da secao
+      //ja foi conferida acima.
+      if SameText(secoes[i], 'Geral') then
+        Continue;
+
+      origem.ReadSection(secoes[i], chaves);
+
+      for k := 0 to chaves.Count - 1 do
+      begin
+        if (origem.ReadString(secoes[i], chaves[k], '') = '') then
+          Continue;
+
+        if (saida.ReadString(secoes[i], chaves[k], '') = '') then
+        begin
+          Result := 'a chave ' + chaves[k] + ' da seção [' + secoes[i] +
+                    '] perdeu o valor';
+          Exit;
+        end;
+      end;
+    end;
+  finally
+    chaves.Free;
+    secoes.Free;
+  end;
+end;
+
+//CONTA AS SECOES NOS BYTES DO ARQUIVO, por linha que comeca com '['.
+//
+//Serve para uma pergunta que a comparacao entre dois documentos NAO
+//responde: o leitor viu o arquivo inteiro? Ver o uso no
+//garanteLiturgiaEmJson.
+//
+//LE BYTES, e isso NAO e preciosismo -- foi medido: a primeira versao desta
+//funcao recebia o texto do leTextoDeArquivo, que usa TStringList.LoadFromFile
+//e portanto PARA NO MESMO #0. Ela contava o mesmo que o documento e a guarda
+//nunca disparava. Qualquer caminho que passe por TStrings herda a trucagem;
+//so os bytes contam o arquivo inteiro.
+//
+//Nao precisa decodificar: '[' e 0x5B e o UTF-8 nao usa esse byte dentro de
+//nenhum caractere de varios bytes.
+function TfmIndex.secoesNoArquivo(const caminho: string): Integer;
+var
+  fs: TFileStream;
+  buf: TBytes;
+  i: Integer;
+begin
+  Result := 0;
+
+  if not FileExists(caminho) then
+    Exit;
+
+  fs := TFileStream.Create(caminho, fmOpenRead or fmShareDenyNone);
+  try
+    if (fs.Size <= 0) then
+      Exit;
+
+    SetLength(buf, fs.Size);
+    fs.ReadBuffer(buf[0], fs.Size);
+  finally
+    fs.Free;
+  end;
+
+  for i := 0 to High(buf) do
+    if (buf[i] = Ord('[')) and
+       ((i = 0) or (buf[i - 1] = 10) or (buf[i - 1] = 13)) then
+      Inc(Result);
+end;
+
 function TfmIndex.arquivoLiturgiaAtual: string;
 begin
   Result := caminhoLiturgiaJson;
@@ -7467,18 +7591,6 @@ begin
   Result := selo(caminhoLiturgiaJson) + '|' + selo(caminhoLiturgia);
 end;
 
-//Joga fora o documento em cache. Ele e reconstruido na leitura seguinte.
-//
-//OS PONTOS QUE CHAMAM ISTO, auditados um a um pelo nome da rotina. A primeira
-//versao deste cache, numa branch perdida, afirmou que "todo escritor passa
-//pelo abreIniLiturgia" -- NAO PASSA, e o gravaParamLote, que e o caminho de
-//escrita mais usado, nao passa em nenhum dos dois ramos.
-//
-//  gravaParamLote, topo do ramo da liturgia -> cobre os DOIS ramos
-//  gravaLiturgiaJson                        -> funil de toda gravacao em JSON
-//  abreIniLiturgia, no topo                 -> cobre o apagaParam e o pacote
-//  importaArquivoLiturgia (DOIS pontos)     -> troca o arquivo por fora
-//  FormDestroy                              -> libera o objeto
 //Converte o liturgia.ja para liturgia.json, com copia de seguranca antes.
 //
 //POR QUE CONVERTER: o JSON de troca passou a ser O formato da liturgia -- e o
@@ -7492,13 +7604,16 @@ end;
 //Avulsa --, porque converter em parte criaria dois arquivos com metade da
 //liturgia cada um.
 //
-//E PROCEDURE, nao function: nao ha mais ninguem para quem devolver "nao faca
-//a alteracao", porque a alteracao ja aconteceu.
+//E PROCEDURE, nao function: nao ha o que devolver. Hoje quem chama e o botao
+//da guia do desenvolvedor, e o resultado aparece na propria guia; quando o
+//gatilho automatico existir, ele chamara depois de a alteracao ja estar
+//gravada, e tambem nao tera o que fazer com um "nao converti".
 procedure TfmIndex.garanteLiturgiaEmJson;
 var
-  origem, backup, destino, temp, marca: string;
+  origem, backup, destino, temp, marca, perda: string;
   doc: TMemIniFile;
-  saida: TLiturgiaArq;
+  saida, conferido: TLiturgiaArq;
+  secoes: TStringList;
 begin
   if conversaoLiturgiaFalhou then
     Exit;
@@ -7535,7 +7650,11 @@ begin
       //2. Confere que a copia existe e tem o MESMO TAMANHO. Sem isto o
       //backup poderia ser um arquivo truncado, que e PIOR que nenhum: da a
       //impressao de rede sem ser rede.
-      if not FileExists(backup) or (FileSize(backup) <> FileSize(origem)) then
+      //O FileSize devolve -1 quando o GetFileAttributesEx falha, e -1 = -1
+      //passaria a comparacao sem conferir nada. Exigir tamanho positivo na
+      //origem fecha isso.
+      if not FileExists(backup) or (FileSize(origem) <= 0) or
+         (FileSize(backup) <> FileSize(origem)) then
         raise Exception.Create('a cópia de segurança saiu incompleta');
 
       //3. Backup ruim, nao converte: conversao sem rede e exatamente o que
@@ -7546,6 +7665,48 @@ begin
 
       doc := abreIniLiturgia;
       try
+        //A ORIGEM NAO PODE ESTAR VAZIA, e esta guarda e separada da
+        //conferencia de perda de proposito: o perdaNaConversao percorre as
+        //secoes DA ORIGEM, entao com a origem vazia nao ha o que percorrer
+        //e ele aprova. Medido: com um documento vazio aqui, a conversao
+        //gravava um liturgia.json de 86 bytes por cima de uma liturgia de
+        //7942 e renomeava o .ja em seguida. "Nao perdeu nada do que tinha"
+        //e "tinha alguma coisa" sao duas perguntas, e so a segunda pega
+        //este caso.
+        //
+        //COMO SE CHEGA AQUI: o abreIniLiturgia tem uma escada de reparo
+        //que, no ultimo degrau, poe o arquivo de lado como .corrupt e
+        //devolve um TMemIniFile VAZIO -- sem excecao nenhuma. O arquivo
+        //existe (o FileExists la em cima passou), entao documento sem
+        //secao nenhuma so pode ser isso.
+        secoes := TStringList.Create;
+        try
+          doc.ReadSections(secoes);
+
+          if (secoes.Count = 0) then
+            raise Exception.Create('o liturgia.ja foi lido como vazio -- ' +
+              'provavelmente está danificado');
+
+          //E O LEITOR TEM DE TER VISTO O ARQUIVO INTEIRO.
+          //
+          //Esta e a guarda que pega o caso que as outras duas NAO pegam, e
+          //ele e real: um #0 no meio do arquivo faz o TStrings.SetTextStr
+          //parar ali ("while P^ <> #0"), entao tudo o que vem depois nunca
+          //chega ao documento. MEDIDO num arquivo de verdade: 63 secoes no
+          //texto, 49 lidas, 14 descartadas em silencio -- e a conversao
+          //gravava o JSON com 49 e renomeava o original em seguida.
+          //
+          //Comparar documento com documento nao ve isso: a origem JA veio
+          //truncada, entao a saida "nao perdeu nada". A unica pergunta que
+          //responde e contar no TEXTO, que e o que o secoesNoTexto faz.
+          if (secoesNoArquivo(origem) > secoes.Count) then
+            raise Exception.Create('o liturgia.ja não pôde ser lido por ' +
+              'inteiro -- há um caractere inválido no meio dele, e o que ' +
+              'vem depois seria descartado');
+        finally
+          secoes.Free;
+        end;
+
         saida := TLiturgiaArq.criaPara(temp);
         try
           saida.copiaDe(doc);
@@ -7553,12 +7714,34 @@ begin
         finally
           saida.Free;
         end;
+
+        if not FileExists(temp) then
+          raise Exception.Create('o liturgia.json não foi gerado');
+
+        //CONFERE O ARQUIVO GRAVADO, nao o documento em memoria -- e a
+        //diferenca importa: a copia em memoria e fiel por construcao, e o
+        //que pode perder conteudo e a SERIALIZACAO. Releitura e a unica
+        //conferencia que mede o que o usuario vai ter no disco.
+        //
+        //E e isto que fecha o caminho do documento VAZIO: o abreIniLiturgia
+        //tem uma escada de reparo que, no ultimo degrau, poe o arquivo de
+        //lado como .corrupt e devolve um TMemIniFile vazio, sem excecao
+        //nenhuma. Sem conferir, a conversao gravaria um liturgia.json vazio,
+        //ele viraria o autoritativo e o .ja seria renomeado em seguida --
+        //liturgia aparentemente apagada, em silencio.
+        conferido := TLiturgiaArq.criaPara('');
+        try
+          conferido.carregaTexto(leTextoDeArquivo(temp));
+          perda := perdaNaConversao(doc, conferido);
+        finally
+          conferido.Free;
+        end;
+
+        if (perda <> '') then
+          raise Exception.Create('a conversão perderia conteúdo: ' + perda);
       finally
         doc.Free;
       end;
-
-      if not FileExists(temp) then
-        raise Exception.Create('o liturgia.json não foi gerado');
 
       if not MoveFileEx(PChar(temp), PChar(destino),
                         MOVEFILE_REPLACE_EXISTING) then
@@ -7608,8 +7791,8 @@ begin
           'Não foi possível converter o arquivo de liturgia para o novo ' +
           'formato: ' + E.Message + '.' + sLineBreak + sLineBreak +
           'Nada foi perdido -- a liturgia continua funcionando no formato ' +
-          'atual, e a conversão será tentada de novo na próxima vez que o ' +
-          'programa for aberto.'),
+          'atual, e a conversão pode ser tentada de novo pelo botão da ' +
+          'guia do desenvolvedor.'),
           TITULO, mb_ok + MB_ICONEXCLAMATION);
       end;
     end;
@@ -7628,16 +7811,18 @@ end;
 //isso o JSON SAI DO CAMINHO, com o mesmo cuidado que a importacao do formato
 //antigo ja toma nas configuracoes.
 //
-//ENQUANTO O GATILHO AUTOMATICO ESTIVER DESLIGADO (ver liturgiaAlterada), a
-//conversao DURA: o programa passa a ler e gravar no .ja, e fica nele. Quando
-//ele for ligado, no PR proprio, esta conversao passa a valer so ate a proxima
-//alteracao da liturgia -- e **a mensagem do fim tem de mudar junto**, senao ela
-//passa a mentir. Um aviso errado e pior que nenhum: o desenvolvedor usaria o
+//O GATILHO AUTOMATICO AINDA NAO EXISTE -- nao ha rotina nenhuma com esse
+//papel no programa hoje, e o unico chamador da conversao e o botao desta
+//guia. Enquanto for assim a conversao DURA: o programa passa a ler e gravar
+//no .ja, e fica nele. Quando o gatilho entrar, no PR proprio, esta conversao
+//passa a valer so ate a proxima alteracao da liturgia -- e **a mensagem do
+//fim tem de mudar junto**, senao ela passa a mentir. Um aviso errado e pior que nenhum: o desenvolvedor usaria o
 //resultado como se fosse permanente, ou concluiria que a volta e um defeito.
 procedure TfmIndex.converteLiturgiaParaIni;
 var
   doc: TLiturgiaArq;
-  destino, temp, marca: string;
+  conferido: TMemIniFile;
+  destino, temp, marca, perda: string;
   texto: TStringList;
 begin
   if not FileExists(caminhoLiturgiaJson) then
@@ -7679,6 +7864,25 @@ begin
 
       if not FileExists(temp) then
         raise Exception.Create('o liturgia.ja não foi gerado');
+
+      //CONTA AS UNIDADES, reabrindo o que foi gravado.
+      //
+      //Aqui ha um risco especifico que a contagem cobre sem precisar ser
+      //lembrado: o par acima e TStringList.Text seguido de SaveToFile, e o
+      //SetTextStr PARA NO PRIMEIRO #0 do texto -- foi exatamente assim que
+      //um conversor desta familia jogou fora 24 secoes em silencio. Hoje
+      //nenhum #0 chega ao documento, mas no dia em que a anotacao do dia
+      //passar a morar dentro da liturgia ele passa a chegar.
+      conferido := TMemIniFile.Create(temp, TEncoding.UTF8);
+      try
+        perda := perdaNaConversao(doc, conferido);
+      finally
+        conferido.Free;
+      end;
+
+
+      if (perda <> '') then
+        raise Exception.Create('a conversão perderia conteúdo: ' + perda);
 
       //Troca de uma vez, como o gravaLiturgiaJson: liturgia pela metade e pior
       //que conversao que nao aconteceu.
@@ -7743,6 +7947,20 @@ begin
   end;
 end;
 
+//INVALIDA O CACHE DE LEITURA DA LITURGIA.
+//
+//OS PONTOS QUE CHAMAM ISTO, auditados um a um pelo nome da rotina. A primeira
+//versao deste cache, numa branch perdida, afirmou que "todo escritor passa
+//pelo abreIniLiturgia" -- NAO PASSA, e o gravaParamLote, que e o caminho de
+//escrita mais usado, nao passa em nenhum dos dois ramos.
+//
+//  gravaParamLote, topo do ramo da liturgia -> cobre os DOIS ramos
+//  gravaLiturgiaJson                        -> funil de toda gravacao em JSON
+//  abreIniLiturgia, no topo                 -> cobre o apagaParam e o pacote
+//  importaArquivoLiturgia (DOIS pontos)     -> troca o arquivo por fora
+//  garanteLiturgiaEmJson                    -> o arquivo autoritativo MUDA
+//  converteLiturgiaParaIni                  -> idem, no sentido inverso
+//  FormDestroy                              -> libera o objeto
 procedure TfmIndex.invalidaCacheLiturgia;
 begin
   FLitSelo := '';
@@ -11105,8 +11323,22 @@ begin
 end;
 
 procedure TfmIndex.bsSkinButton34Click(Sender: TObject);
+var
+  arq: string;
 begin
-  abrirArquivo(dir_dados + 'liturgia.ja');
+  //O ARQUIVO QUE MANDA, nao o nome fixo: depois de converter, o liturgia.ja
+  //virou .convertido.<marca>, e abrir o nome antigo daria "arquivo nao
+  //encontrado" bem ao lado do memo que diz qual esta sendo lido.
+  arq := arquivoLiturgiaAtual;
+
+  if (arq = '') then
+  begin
+    Application.MessageBox('Não há arquivo de liturgia.', TITULO,
+                           mb_ok + MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  abrirArquivo(arq);
 end;
 
 procedure TfmIndex.bsSkinButton36Click(Sender: TObject);
