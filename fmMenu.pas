@@ -18450,6 +18450,25 @@ begin
   if avulsaPendente or sincronizandoAvulsa then
     Exit;
 
+  //SO QUANDO A GRAVACAO FOI NA AVULSA. Este pedido esta pendurado no
+  //gravaParamLote e no apagaParam, por onde passa TODA gravacao de
+  //liturgia -- de qualquer dia. Sem este filtro, acrescentar um item na
+  //quarta-feira regravava o .llja inteiro: num pacote com video isso e
+  //centenas de MB copiados por clique, com a janela de progresso
+  //aparecendo, e cada regravacao e uma chance a mais de o pacote ser
+  //danificado por um defeito no caminho de gravacao.
+  //
+  //O DIA E DECIDIDO AGORA, no pedido, e nao la na frente quando a mensagem
+  //for atendida: entre as duas coisas o operador pode ter trocado de dia, e
+  //ai a alteracao que ele acabou de fazer na Avulsa seria descartada.
+  //
+  //Gravacao de liturgia so alcanca o dia que esta aberto. A copia entre
+  //dias e a unica que escreve em outro, e ela so tem os dias 1..7 como
+  //destino -- entao nao ha caminho que grave na Avulsa com outro dia
+  //aberto, que seria o jeito de este filtro perder alteracao.
+  if (diaLiturgiaAberto <> DIA_AVULSA) then
+    Exit;
+
   avulsaPendente := True;
 
   //Sem janela ainda (gravação durante a criação do form) não há para onde
