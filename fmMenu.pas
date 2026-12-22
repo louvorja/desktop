@@ -18571,10 +18571,11 @@ begin
   //um pacote, então só faltava o chão -- o resto da rotina grava o .llja
   //normalmente.
   //
-  //A GUARDA É O DIA 8 TER CONTEÚDO, e não é detalhe: o pedeSincronizaAvulsa
-  //é chamado em TODA gravação de liturgia, de qualquer dia -- não há filtro
-  //por dia em ponto nenhum do caminho. Sem conferir, editar a quarta-feira
-  //criaria um avulsa.llja vazio.
+  //A GUARDA É O DIA 8 TER CONTEÚDO, e ela NÃO virou redundância agora que o
+  //pedeSincronizaAvulsa filtra por dia: esta rotina também é chamada DIRETO,
+  //sem passar por aquele pedido -- do carregaPacoteAvulsa e do
+  //encerraSincronizaAvulsa --, e esses caminhos não veem o filtro. É por
+  //isso que a conferência de conteúdo fica aqui.
   //
   //Criar a partir de uma pasta de extração vazia é correto AQUI, e só aqui:
   //não havendo pacote, não há entrada nenhuma que se possa perder. Para o
