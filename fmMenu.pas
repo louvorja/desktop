@@ -2466,6 +2466,10 @@ uses
 {$R *.dfm}
 
 const
+  //Passo do Top usado para ordenar os painéis da liturgia. Ver o comentário
+  //no carregaItemLiturgia.
+  PASSO_ORDEM = 100;
+
   //Página de download do codec pack que o player interno (MCI) exige para
   //vídeo. Aponta para a página, não para o instalador: o nome do arquivo muda
   //a cada versão lançada.
@@ -6727,8 +6731,27 @@ begin
   if (tipo = 'itensagendados') and Assigned(imgIcone)
     then imgIcone.ImageIndex := 83;
 
+  //PASSO FIXO, e nunca a altura DESTE painel. O Top aqui não posiciona
+  //nada -- os painéis são alTop e a VCL realinha todos em seguida --, ele
+  //serve só para dizer em que ORDEM eles entram, porque o DoAlign empilha
+  //por Top (TWinControl.InsertBefore compara C1.Top < C2.Top).
+  //
+  //A conta antiga era (panel.Height + 20) * (ordem + 3), e panel.Height
+  //vale 56 no item comum e 36 na divisória. Ou seja: cada tipo andava num
+  //passo diferente (76 contra 56), e a divisória recebia um Top
+  //proporcionalmente menor, com o desvio crescendo a cada posição. Na
+  //ordem 12 a divisória caía no Top de um item da ordem 9 e a lista
+  //aparecia fora de ordem.
+  //
+  //E não parava na tela: o move_MouseUp grava a ordem lida dos Tops, então
+  //bastava arrastar um item qualquer -- ou só clicar na alça -- para a
+  //ordem torta ser gravada por cima da boa. Trocar de dia e voltar mostrava
+  //a liturgia embaralhada, e cada arraste piorava.
+  //
+  //PASSO_ORDEM só precisa ser maior que a maior altura de item somada à
+  //maior margem (56 + 20), para que ordens distintas nunca se cruzem.
   if (ordem > 0) then
-    panel.Top := (panel.Height + 20) * (ordem + 3);
+    panel.Top := PASSO_ORDEM * (ordem + 3);
 
   //Ligado SEMPRE, e nao so durante o arraste como era antes: a lista e
   //repintada inteira a cada alteracao, e sem isto a montagem pisca.
