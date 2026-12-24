@@ -18298,9 +18298,9 @@ end;
 
 //Abre um pacote e poe o conteudo dele na guia Avulsa.
 //
-//sessao = True quando veio do Windows: o pacote e copiado para o dir_temp e
-//o guardado fica intocado. False quando o usuario importou: ai o guardado e
-//que e substituido.
+//sessao = True quando veio do Windows: a edicao vai para o PROPRIO arquivo
+//aberto e o guardado fica intocado. False quando o usuario importou: ai o
+//guardado e que e substituido.
 procedure TfmIndex.carregaPacoteAvulsa(const origem: string; sessao: Boolean);
 var
   alvo, texto, novoDir, nomeNaPasta: string;
@@ -18314,8 +18314,17 @@ var
   sobrou: Boolean;
   prog: TProgressoLongo;
 begin
+  //A SESSAO TRABALHA NO ARQUIVO QUE O WINDOWS MANDOU ABRIR, nao numa copia.
+  //
+  //Antes ele era copiado para o dir_temp, para o arquivo recebido ficar
+  //intocado -- e o efeito era o contrario do pretendido: o operador abria a
+  //liturgia que alguem mandou, organizava, fechava o programa, e o dir_temp
+  //ia embora levando o trabalho. Nada avisava.
+  //
+  //A outra metade do desenho continua: o pacote GUARDADO nao e tocado, entao
+  //ao fechar o programa a guia Avulsa volta a mostrar ele.
   if sessao
-    then alvo := IncludeTrailingPathDelimiter(dir_temp + 'liturgia') + 'sessao.llja'
+    then alvo := origem
     else alvo := caminhoLljaAvulsa;
 
   if not ForceDirectories(ExtractFilePath(alvo)) then
