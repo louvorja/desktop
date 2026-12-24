@@ -18537,7 +18537,7 @@ var
   nomes, origens, jaUsados, redesenha, faltando: TStringList;
   extraidos: TStringDynArray;
   i: Integer;
-  absoluto, nome, destino, temp, subitemNovo: string;
+  absoluto, nome, destino, temp, subitemNovo, manifesto: string;
   prog: TProgressoLongo;
 begin
   if sincronizandoAvulsa then
@@ -18725,28 +18725,43 @@ begin
         origens.Add(extraidos[i]);
       end;
 
-      //Grava num temporário e troca: pacote pela metade seria pior que
-      //não ter gravado.
-      temp := pacoteAvulsaAtivo + '.tmp';
+      manifesto := lit.comoJson(True);
 
-      prog := TProgressoLongo.Create('Guardando a liturgia avulsa...');
-      try
-        gravaLlja(temp, lit.comoJson(True), nomes, origens, prog.anda);
-      finally
-        prog.Free;
-      end;
-
-      //SEM ramo de reserva. O que havia aqui apagava o pacote BOM e só
-      //então renomeava o temporário: um rename que falhasse deixava o
-      //operador sem nenhum dos dois. Falhando a troca, o pacote antigo
-      //continua valendo e o temporário é descartado -- perder a última
-      //alteração é muito melhor que perder o pacote.
-      if not MoveFileEx(PChar(temp), PChar(pacoteAvulsaAtivo),
-                        MOVEFILE_REPLACE_EXISTING) then
+      //O CAMINHO BARATO PRIMEIRO. Quase toda mexida na guia muda só o
+      //manifesto -- reordenar, renomear, trocar de cor, anotar --, e para
+      //isso o pacote é atualizado acrescentando ao fim, sem reescrever o
+      //que já está lá. Num pacote de 734 MB é a diferença entre ~5,4 s com
+      //janela de progresso e alguns milissegundos sem nada na tela.
+      //
+      //Recusando -- arquivo entrou ou saiu do pacote, lixo de trocas
+      //anteriores acumulado, teto do formato --, cai na regravação inteira
+      //de sempre, que é o caminho seguro e de quebra compacta o arquivo.
+      if not atualizaManifestoLlja(pacoteAvulsaAtivo, manifesto, nomes,
+                                   origens) then
       begin
-        DeleteFile(PChar(temp));
-        raise Exception.Create('Não foi possível gravar o pacote da ' +
-          'liturgia avulsa. A última alteração não foi guardada.');
+        //Grava num temporário e troca: pacote pela metade seria pior que
+        //não ter gravado.
+        temp := pacoteAvulsaAtivo + '.tmp';
+
+        prog := TProgressoLongo.Create('Guardando a liturgia avulsa...');
+        try
+          gravaLlja(temp, manifesto, nomes, origens, prog.anda);
+        finally
+          prog.Free;
+        end;
+
+        //SEM ramo de reserva. O que havia aqui apagava o pacote BOM e só
+        //então renomeava o temporário: um rename que falhasse deixava o
+        //operador sem nenhum dos dois. Falhando a troca, o pacote antigo
+        //continua valendo e o temporário é descartado -- perder a última
+        //alteração é muito melhor que perder o pacote.
+        if not MoveFileEx(PChar(temp), PChar(pacoteAvulsaAtivo),
+                          MOVEFILE_REPLACE_EXISTING) then
+        begin
+          DeleteFile(PChar(temp));
+          raise Exception.Create('Não foi possível gravar o pacote da ' +
+            'liturgia avulsa. A última alteração não foi guardada.');
+        end;
       end;
 
       //O item já foi desenhado antes desta sincronização -- o btAddClick
