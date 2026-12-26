@@ -2194,6 +2194,8 @@ type
     procedure busBibliaLivroExit(Sender: TObject);
     procedure busBibliaCapituloExit(Sender: TObject);
     procedure busBibliaCapituloChange(Sender: TObject);
+    procedure selecionaLivroBiblia(Sender: TObject);
+    procedure selecionaCapituloBiblia(Sender: TObject);
     procedure bsSkinTabSheet5Show(Sender: TObject);
     procedure opcCronoCTempoClick(Sender: TObject);
     procedure meESDuracaoChange(Sender: TObject);
@@ -2242,6 +2244,10 @@ type
     procedure RestartApplication;
   private
     { Private declarations }
+    //Trava de reentrancia da escolha de livro/capitulo na biblia. Os
+    //DBCtrlGridBiblia*Click escrevem o ItemIndex dos combos, e atribuir
+    //ItemIndex em combo skinned dispara o OnChange.
+    biblia_selecionando: Boolean;
     //Add-ons do BASS ja carregados? Ver carregaPluginsBass
     plugins_bass_carregados: Boolean;
     bass_player: HSTREAM;
@@ -11264,27 +11270,63 @@ begin
   gravaParam('Escola Sabatina', 'TempoFim', inttostr(opcCronoCTempo.ItemIndex));
 end;
 
+//Confirma o livro escolhido no campo "Localizar". Antes o OnChange so movia o
+//cursor da consulta: escolher um livro na lista NAO trocava o BIBLIA_LIVRO nem
+//recarregava os capitulos, entao clicar num capitulo em seguida trazia os
+//versiculos do livro ANTERIOR. Quem seleciona de verdade e o
+//DBCtrlGridBibliaLivroClick, que so rodava no OnExit.
+//
+//Precisa da trava: esse clique escreve busBibliaLivro.ItemIndex e chama o
+//clique do capitulo, que escreve busBibliaCapitulo.ItemIndex, e atribuir
+//ItemIndex em combo skinned dispara o OnChange.
+procedure TfmIndex.selecionaLivroBiblia(Sender: TObject);
+begin
+  if (biblia_selecionando) or (busBibliaLivro.ItemIndex < 0) then Exit;
+  biblia_selecionando := True;
+  try
+    DM.qrBIBLIA_LIVROS.Locate('ID', busBibliaLivro.ItemIndex+1, []);
+    DBCtrlGridBibliaLivroClick(Sender);
+  finally
+    biblia_selecionando := False;
+  end;
+end;
+
+procedure TfmIndex.selecionaCapituloBiblia(Sender: TObject);
+begin
+  if (biblia_selecionando) or (busBibliaCapitulo.ItemIndex < 0) then Exit;
+  biblia_selecionando := True;
+  try
+    DM.qrBIBLIA_CAPITULOS.Locate('CAPITULO', busBibliaCapitulo.ItemIndex+1, []);
+    DBCtrlGridBibliaCapituloClick(Sender);
+  finally
+    biblia_selecionando := False;
+  end;
+end;
+
 procedure TfmIndex.busBibliaCapituloChange(Sender: TObject);
 begin
-  DM.qrBIBLIA_CAPITULOS.Locate('CAPITULO',(busBibliaCapitulo.ItemIndex+1),[]);
+  selecionaCapituloBiblia(Sender);
 end;
 
 procedure TfmIndex.busBibliaCapituloExit(Sender: TObject);
 begin
-  busBibliaCapitulo.Text := busBibliaCapitulo.Items[busBibliaCapitulo.ItemIndex];
-  DBCtrlGridBibliaCapituloClick(Sender);
+  if (busBibliaCapitulo.ItemIndex >= 0) then
+    busBibliaCapitulo.Text := busBibliaCapitulo.Items[busBibliaCapitulo.ItemIndex];
+  selecionaCapituloBiblia(Sender);
 end;
 
 procedure TfmIndex.busBibliaLivroChange(Sender: TObject);
 begin
-  DM.qrBIBLIA_LIVROS.Locate('ID',(busBibliaLivro.ItemIndex+1),[]);
+  selecionaLivroBiblia(Sender);
 end;
 
 procedure TfmIndex.busBibliaLivroExit(Sender: TObject);
 begin
-  busBibliaLivro.Text := busBibliaLivro.Items[busBibliaLivro.ItemIndex];
-  DBCtrlGridBibliaLivroClick(Sender);
+  if (busBibliaLivro.ItemIndex >= 0) then
+    busBibliaLivro.Text := busBibliaLivro.Items[busBibliaLivro.ItemIndex];
+  selecionaLivroBiblia(Sender);
 end;
+
 
 procedure TfmIndex.gridAlbAtDblClick(Sender: TObject);
 var
