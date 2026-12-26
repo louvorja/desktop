@@ -1598,6 +1598,26 @@ begin
                                        +' / '
                                        +fmIndex.SegundosToTime(Trunc(BASS_ChannelBytes2Seconds(bass_channel,BASS_ChannelGetLength(bass_channel, BASS_POS_BYTE))));
   end;
+  //A barra do slide na tela de retorno: o MinValue dela nao era ajustado em
+  //lugar nenhum do projeto, entao ficava no 0 gravado no .dfm. Como o Value e
+  //a posicao ABSOLUTA na musica, a barra mostrava pos/next_time, que no inicio
+  //de um slide adiantado ja e quase 1: ela comecava perto do fim, e ficava
+  //pior a cada slide. O instante da troca nunca dependeu disto, por isso a
+  //transicao continuava certa enquanto a barra mentia.
+  //
+  //Espelha o que o operador faz logo acima. O MaxValue o timer reescreve a
+  //cada tique, mas ele precisa sair daqui certo tambem, senao fica um tique
+  //com o MinValue do slide novo contra o MaxValue do slide anterior.
+  if (fmIndex.lerParam('Musicas', 'ModoRetorno', '1') = '1') then
+  begin
+    fMusicaRetorno.gSlide.MinValue := StrToInt(StringReplace(lbTempos.Items[DM.cdsSLIDE_MUSICA.RecNo-1],':','', [rfIgnoreCase, rfReplaceAll]));
+    if (next_time > 0)
+      then fMusicaRetorno.gSlide.MaxValue := next_time
+      else fMusicaRetorno.gSlide.MaxValue := fMusicaRetorno.gSlide.MinValue+1;
+    fMusicaRetorno.gSlide.Value := fMusicaRetorno.gSlide.MinValue;
+    fMusicaRetorno.gSlideTotal.Value := fMusicaRetorno.gSlide.MinValue;
+  end;
+
 //  pnlLetra.DoubleBuffered := False;
 
   if (audio) then tmrTempo.Enabled := True;
