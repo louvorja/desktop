@@ -2194,8 +2194,11 @@ type
     procedure busBibliaLivroExit(Sender: TObject);
     procedure busBibliaCapituloExit(Sender: TObject);
     procedure busBibliaCapituloChange(Sender: TObject);
+    procedure busBibliaLivroKeyPress(Sender: TObject; var Key: Char);
+    procedure busBibliaCapituloKeyPress(Sender: TObject; var Key: Char);
     procedure selecionaLivroBiblia(Sender: TObject);
     procedure selecionaCapituloBiblia(Sender: TObject);
+    function indiceDoTextoNaLista(lista: TStrings; const texto: string): Integer;
     procedure bsSkinTabSheet5Show(Sender: TObject);
     procedure opcCronoCTempoClick(Sender: TObject);
     procedure meESDuracaoChange(Sender: TObject);
@@ -11303,6 +11306,26 @@ begin
   end;
 end;
 
+//Os dois combos sao bscbEditStyle, entao o operador pode digitar em vez de
+//escolher na lista, e ai o ItemIndex continua -1. Resolve pelo texto: exato
+//primeiro, depois por prefixo, que e como ele digita ("sal" -> Salmos).
+function TfmIndex.indiceDoTextoNaLista(lista: TStrings; const texto: string): Integer;
+var
+  i: Integer;
+  t: string;
+begin
+  Result := lista.IndexOf(texto);
+  if (Result >= 0) then Exit;
+  t := Trim(AnsiUpperCase(texto));
+  if (t = '') then Exit;
+  for i := 0 to lista.Count-1 do
+    if (Pos(t, AnsiUpperCase(lista[i])) = 1) then
+    begin
+      Result := i;
+      Exit;
+    end;
+end;
+
 procedure TfmIndex.busBibliaCapituloChange(Sender: TObject);
 begin
   selecionaCapituloBiblia(Sender);
@@ -11313,6 +11336,27 @@ begin
   if (busBibliaCapitulo.ItemIndex >= 0) then
     busBibliaCapitulo.Text := busBibliaCapitulo.Items[busBibliaCapitulo.ItemIndex];
   selecionaCapituloBiblia(Sender);
+end;
+
+//Enter no capitulo confirma e leva o foco para o versiculo, fechando a
+//sequencia livro -> capitulo -> versiculo sem tirar a mao do teclado.
+procedure TfmIndex.busBibliaCapituloKeyPress(Sender: TObject; var Key: Char);
+var
+  i: Integer;
+begin
+  if (Key <> #13) then Exit;
+  Key := #0;   //sem isto o combo apita
+
+  if (busBibliaCapitulo.ItemIndex < 0) then
+  begin
+    i := indiceDoTextoNaLista(busBibliaCapitulo.Items, busBibliaCapitulo.Text);
+    if (i < 0) then Exit;
+    busBibliaCapitulo.ItemIndex := i;   //dispara o OnChange, que ja seleciona
+  end
+  else
+    selecionaCapituloBiblia(Sender);
+
+  if (busBibliaVersiculo.CanFocus) then busBibliaVersiculo.SetFocus;
 end;
 
 procedure TfmIndex.busBibliaLivroChange(Sender: TObject);
@@ -11327,6 +11371,25 @@ begin
   selecionaLivroBiblia(Sender);
 end;
 
+//Enter no livro confirma e leva o foco para o capitulo.
+procedure TfmIndex.busBibliaLivroKeyPress(Sender: TObject; var Key: Char);
+var
+  i: Integer;
+begin
+  if (Key <> #13) then Exit;
+  Key := #0;   //sem isto o combo apita
+
+  if (busBibliaLivro.ItemIndex < 0) then
+  begin
+    i := indiceDoTextoNaLista(busBibliaLivro.Items, busBibliaLivro.Text);
+    if (i < 0) then Exit;
+    busBibliaLivro.ItemIndex := i;   //dispara o OnChange, que ja seleciona
+  end
+  else
+    selecionaLivroBiblia(Sender);
+
+  if (busBibliaCapitulo.CanFocus) then busBibliaCapitulo.SetFocus;
+end;
 
 procedure TfmIndex.gridAlbAtDblClick(Sender: TObject);
 var
