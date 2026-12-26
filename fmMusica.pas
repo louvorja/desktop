@@ -373,7 +373,18 @@ begin
     fMusicaRetorno.lblLetra.Refresh;
     if (inicio) then
     begin
-      fMusicaRetorno.lblLetra.Top := Trunc((fMusicaRetorno.pnlLetra.Height*vTop) - (fMusicaRetorno.lblLetra.Height/2));
+      //A tela de retorno IGNORA o alinhamento vertical escolhido para a
+      //projecao, de proposito. Aquele ajuste e pensado para a tela cheia, que
+      //nao tem nada embaixo do texto; aqui a area util (pnlLetra) e so ~72% da
+      //altura, porque abaixo dela ficam o proximo slide, a contagem de slides e
+      //a barra de tempo. Jogar o bloco para 25% ou 75% DESSA area menor empurra
+      //ele para fora e a linha some atras da faixa do proximo slide.
+      //
+      //Medido em 1920x1080, com o ajuste de tamanho em 25: area util 781, bloco
+      //de duas linhas 540. Alinhado embaixo o bloco termina em 856, ou seja 75px
+      //cortados; alinhado em cima ele comeca em -75. Centralizado, cabe nos dois
+      //casos com folga.
+      fMusicaRetorno.lblLetra.Top := Trunc((fMusicaRetorno.pnlLetra.Height/2) - (fMusicaRetorno.lblLetra.Height/2));
       fMusicaRetorno.lblLetra.Left := Trunc((fMusicaRetorno.pnlLetra.Width/2) - (fMusicaRetorno.lblLetra.Width/2));
     end;
 
