@@ -2562,6 +2562,7 @@ end;
 procedure TfmIndex.FormKeyUp(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   t: integer;
+  digitandoBusca: Boolean;
 begin
   if ((Key = VK_UP) or (Key = VK_DOWN)) and (Shift = []) and
      (Screen.ActiveControl = txtBusca) then
@@ -2726,13 +2727,24 @@ begin
 
   else if (PageControl1.Visible) and (PageControl1.ActivePage = tsBiblia) then
   begin
-    if (Screen.ActiveControl.Tag <> 9999) then
+    //O campo "Localizar" do versiculo leva Tag 9999 porque precisa das setas
+    //ESQUERDA e DIREITA para andar com o cursor dentro do texto -- ali o
+    //operador digita intervalo ("10-12"). Mas CIMA, BAIXO, PgUp e PgDn nao
+    //fazem nada dentro de um edit de uma linha, e sao justamente o que o
+    //passador de slides manda: barrando as quatro junto, quem digitava o
+    //versiculo e dava Enter ficava com a seta sem efeito nenhum, porque o
+    //foco continua no campo. Guarda especifica em vez da grossa, como ja
+    //foi feito no campo de busca de musicas.
+    digitandoBusca := (Screen.ActiveControl = busBibliaVersiculo);
+    if (Screen.ActiveControl.Tag <> 9999) or digitandoBusca then
     begin
-      if ((Key = VK_UP) or (Key = VK_LEFT) or (Key = VK_PRIOR)) then
+      if (Key = VK_UP) or (Key = VK_PRIOR) or
+         ((Key = VK_LEFT) and not digitandoBusca) then
       begin
         btBibVersAntClick(Sender)
       end
-      else if ((Key = VK_DOWN) or (Key = VK_RIGHT) or (Key = VK_NEXT)) then
+      else if (Key = VK_DOWN) or (Key = VK_NEXT) or
+              ((Key = VK_RIGHT) and not digitandoBusca) then
       begin
         btBibVersSegClick(Sender);
       end;
@@ -2740,10 +2752,16 @@ begin
   end
   else if (PageControl1.Visible) and (PageControl1.ActivePage = tsBuscaBiblica) then
   begin
-    if (Screen.ActiveControl.Tag <> 9999) then
+    //Mesma coisa do campo de versiculo acima: o campo de busca leva Tag 9999
+    //pelas setas laterais, e com isso as outras quatro teclas tambem morriam
+    //ali.
+    digitandoBusca := (Screen.ActiveControl = txtBibLocaliza);
+    if (Screen.ActiveControl.Tag <> 9999) or digitandoBusca then
     begin
-      if ((Key = VK_UP) or (Key = VK_LEFT) or (Key = VK_PRIOR)) then btBibBusVersAntClick(Sender)
-      else if ((Key = VK_DOWN) or (Key = VK_RIGHT) or (Key = VK_NEXT)) then btBibBusVersSegClick(Sender);
+      if (Key = VK_UP) or (Key = VK_PRIOR) or
+         ((Key = VK_LEFT) and not digitandoBusca) then btBibBusVersAntClick(Sender)
+      else if (Key = VK_DOWN) or (Key = VK_NEXT) or
+              ((Key = VK_RIGHT) and not digitandoBusca) then btBibBusVersSegClick(Sender);
     end;
   end
 
