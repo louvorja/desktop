@@ -1745,6 +1745,7 @@ type
     procedure csOpcCorChange(Sender: TObject);
     procedure btOpcResetClick(Sender: TObject);
     procedure btOpcFileNameEditExit(Sender: TObject);
+    procedure btOpcFileNameEditChange(Sender: TObject);
     function ColorToHtml(DColor: TColor): string;
     function termo_busca(busca: string): string;
     procedure sButton10Click(Sender: TObject);
@@ -2242,6 +2243,9 @@ type
     procedure RestartApplication;
   private
     { Private declarations }
+    //Trava de reentrancia do OnChange dos campos de imagem de fundo: ele
+    //chama o OnExit, que reescreve o proprio texto do campo.
+    aplicando_imagem_fundo: Boolean;
     //Add-ons do BASS ja carregados? Ver carregaPluginsBass
     plugins_bass_carregados: Boolean;
     bass_player: HSTREAM;
@@ -3937,6 +3941,10 @@ begin
   w := imagem.Picture.Width;
   h := imagem.Picture.Height;
 
+  //Sem imagem nao ha o que posicionar, e as contas abaixo dividem por w e h.
+  if (w <= 0) or (h <= 0) then
+    Exit;
+
   imagem.Width := panel.Width;
   imagem.Height := Trunc(imagem.Width*h/w);
 
@@ -5362,7 +5370,7 @@ begin
   if (tipo = 'imagem') then
   begin
     titulo_dialog_def := 'Abrir imagem';
-    filtros_def := 'Arquivos de Imagem (*.png_old;*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.ico;*.emf;*.wmf)|*.png_old;*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.ico;*.emf;*.wmf';
+    filtros_def := 'Arquivos de Imagem (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.ico;*.emf;*.wmf)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.ico;*.emf;*.wmf';
     param_def := 'GeralImagem';
   end
   else
@@ -17754,6 +17762,46 @@ var
 begin
   for i := 0 to ckLivros.Items.Count - 1 do
     ckLivros2.Checked[i] := ckLivros.checked[i];
+end;
+
+procedure TfmIndex.btOpcFileNameEditChange(Sender: TObject);
+const
+  //As que o programa consegue carregar num TImage: png e jpeg vem das units
+  //pngimage e jpeg, bmp/tif do proprio Vcl.Graphics. E a mesma lista do
+  //Filter destes campos no .dfm.
+  EXT_IMAGEM = ';.png;.jpg;.jpeg;.bmp;.tif;.tiff;';
+var
+  edt: TbsSkinFileEdit;
+  btOpcFileNameEditInfo: TbsSkinEdit;
+begin
+  if (csLoading in ComponentState) or carrega_opc or aplicando_imagem_fundo then
+    Exit;
+
+  edt := TbsSkinFileEdit(Sender);
+
+  //So aplica quando o texto ja aponta para um arquivo existente. Enquanto o
+  //usuario digita, o caminho parcial nao existe em disco e nada acontece;
+  //quem escolhe pelo botao recebe um caminho completo e ve a imagem na hora,
+  //sem precisar sair do campo. O OnExit continua valendo para os demais casos.
+  if (Trim(edt.Text) = '') or (not FileExists(edt.Text)) then
+    Exit;
+
+  //Extensao que o programa nao abre fica para o OnExit, que e quando o aviso
+  //do Windows aparecia antes; avisar no meio da digitacao seria pior.
+  if (Pos(LowerCase(ExtractFileExt(edt.Text)) + ';', EXT_IMAGEM) = 0) then
+    Exit;
+
+  aplicando_imagem_fundo := True;
+  try
+    btOpcFileNameEditExit(Sender);
+    //O OnExit deixa o texto na forma gravada (relativa, quando o arquivo esta
+    //dentro da pasta do programa). Com o foco ainda no campo o esperado e a
+    //forma absoluta, que e a que o OnEnter poe e a que o proximo OnExit espera.
+    btOpcFileNameEditInfo := TbsSkinEdit(FindComponent(edt.Name + 'Info'));
+    edt.Text := verificaURL(edt.Text, btOpcFileNameEditInfo, True);
+  finally
+    aplicando_imagem_fundo := False;
+  end;
 end;
 
 procedure TfmIndex.btOpcFileNameEditEnter(Sender: TObject);

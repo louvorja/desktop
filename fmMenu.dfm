@@ -17957,9 +17957,8 @@ object fmIndex: TfmIndex
               OnButtonClick = inputOpenPictureDialog
               OnEnter = btOpcFileNameEditEnter
               OnExit = btOpcFileNameEditExit
-              Filter = 
-                'Todas as Imagens (*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*' +
-                '.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tif'
+              OnChange = btOpcFileNameEditChange
+              Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
               DlgSkinData = DM.bsSkinData1
               DlgCtrlSkinData = DM.bsSkinData1
               LVHeaderSkinDataName = 'header'
@@ -20618,9 +20617,8 @@ object fmIndex: TfmIndex
               OnButtonClick = inputOpenPictureDialog
               OnEnter = btOpcFileNameEditEnter
               OnExit = btOpcFileNameEditExit
-              Filter = 
-                'Todas as Imagens (*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*' +
-                '.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tif'
+              OnChange = btOpcFileNameEditChange
+              Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
               DlgSkinData = DM.bsSkinData1
               DlgCtrlSkinData = DM.bsSkinData1
               LVHeaderSkinDataName = 'header'
@@ -21502,9 +21500,8 @@ object fmIndex: TfmIndex
               OnButtonClick = inputOpenPictureDialog
               OnEnter = btOpcFileNameEditEnter
               OnExit = btOpcFileNameEditExit
-              Filter = 
-                'Todas as Imagens (*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*' +
-                '.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tif'
+              OnChange = btOpcFileNameEditChange
+              Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
               DlgSkinData = DM.bsSkinData1
               DlgCtrlSkinData = DM.bsSkinData1
               LVHeaderSkinDataName = 'header'
@@ -23403,9 +23400,8 @@ object fmIndex: TfmIndex
               OnButtonClick = inputOpenPictureDialog
               OnEnter = btOpcFileNameEditEnter
               OnExit = btOpcFileNameEditExit
-              Filter = 
-                'Todas as Imagens (*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*' +
-                '.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tif'
+              OnChange = btOpcFileNameEditChange
+              Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
               DlgSkinData = DM.bsSkinData1
               DlgCtrlSkinData = DM.bsSkinData1
               LVHeaderSkinDataName = 'header'
@@ -24401,9 +24397,8 @@ object fmIndex: TfmIndex
               OnButtonClick = inputOpenPictureDialog
               OnEnter = btOpcFileNameEditEnter
               OnExit = btOpcFileNameEditExit
-              Filter = 
-                'Todas as Imagens (*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*' +
-                '.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tif'
+              OnChange = btOpcFileNameEditChange
+              Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
               DlgSkinData = DM.bsSkinData1
               DlgCtrlSkinData = DM.bsSkinData1
               LVHeaderSkinDataName = 'header'
@@ -25471,9 +25466,8 @@ object fmIndex: TfmIndex
               OnButtonClick = inputOpenPictureDialog
               OnEnter = btOpcFileNameEditEnter
               OnExit = btOpcFileNameEditExit
-              Filter = 
-                'Todas as Imagens (*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*' +
-                '.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tif'
+              OnChange = btOpcFileNameEditChange
+              Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
               DlgSkinData = DM.bsSkinData1
               DlgCtrlSkinData = DM.bsSkinData1
               LVHeaderSkinDataName = 'header'
@@ -33156,13 +33150,7 @@ object fmIndex: TfmIndex
                   OnEnter = imgCapaProgramaEnter
                   OnExit = imgCapaProgramaExit
                   OnKeyUp = edtKeyUp
-                  Filter = 
-                    'Todos os arquivos de imagem|*.bmp;*.dib;*.jpg;*.jpeg;*.jpe;*.jfi' +
-                    'f;*.gif;*.tif;*.tiff;*.png;*.ico|'#13#10'Arquivos de Bitmap (*.bmp;*.d' +
-                    'ib)|*.bmp;*.dib|'#13#10'JPEG (*.jpg;*.jpeg;*.jpe;*.jfif)|*.jpg;*.jpeg;' +
-                    '*.jpe;*.jfif|'#13#10'GIF (*.gif)|*.gif|'#13#10'TIFF (*.tif;*.tiff)|*.tif;*.t' +
-                    'iff|'#13#10'PNG (*.png)|*.png|'#13#10'ICO (*.ico)|*.ico|'#13#10'Todos os arquivos|' +
-                    '*.*'
+                  Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
                   DlgSkinData = DM.bsSkinData1
                   DlgCtrlSkinData = DM.bsSkinData1
                   LVHeaderSkinDataName = 'header'
@@ -36353,13 +36341,7 @@ object fmIndex: TfmIndex
                         OnEnter = imgFundoMusicaEnter
                         OnExit = imgFundoMusicaExit
                         OnKeyUp = edtKeyUp
-                        Filter = 
-                          'Todos os arquivos de imagem|*.bmp;*.dib;*.jpg;*.jpeg;*.jpe;*.jfi' +
-                          'f;*.gif;*.tif;*.tiff;*.png;*.ico|'#13#10'Arquivos de Bitmap (*.bmp;*.d' +
-                          'ib)|*.bmp;*.dib|'#13#10'JPEG (*.jpg;*.jpeg;*.jpe;*.jfif)|*.jpg;*.jpeg;' +
-                          '*.jpe;*.jfif|'#13#10'GIF (*.gif)|*.gif|'#13#10'TIFF (*.tif;*.tiff)|*.tif;*.t' +
-                          'iff|'#13#10'PNG (*.png)|*.png|'#13#10'ICO (*.ico)|*.ico|'#13#10'Todos os arquivos|' +
-                          '*.*'
+                        Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
                         DlgSkinData = DM.bsSkinData1
                         DlgCtrlSkinData = DM.bsSkinData1
                         LVHeaderSkinDataName = 'header'
@@ -46607,9 +46589,8 @@ object fmIndex: TfmIndex
               OnButtonClick = inputOpenPictureDialog
               OnEnter = btOpcFileNameEditEnter
               OnExit = btOpcFileNameEditExit
-              Filter = 
-                'Todas as Imagens (*.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*' +
-                '.gif;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tif'
+              OnChange = btOpcFileNameEditChange
+              Filter = 'Todas as Imagens (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff'
               DlgSkinData = DM.bsSkinData1
               DlgCtrlSkinData = DM.bsSkinData1
               LVHeaderSkinDataName = 'header'
