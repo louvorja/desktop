@@ -15304,11 +15304,14 @@ begin
       else
         fMonitorMenuMusicas.BorderStyle := bsSizeable;
 
-      fMonitorMenuMusicas.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorMenuMusicas.Left := monitorInfo(monitor).Left;
       fMonitorMenuMusicas.Top := monitorInfo(monitor).Top;
       fMonitorMenuMusicas.Width := monitorInfo(monitor).Width;
       fMonitorMenuMusicas.Height := monitorInfo(monitor).Height;
+      fMonitorMenuMusicas.show;
 
       copiaDadosTelaExtendida();
 
@@ -15330,11 +15333,14 @@ begin
       else
         fMonitorBiblia.BorderStyle := bsSizeable;
 
-      fMonitorBiblia.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorBiblia.Left := monitorInfo(monitor).Left;
       fMonitorBiblia.Top := monitorInfo(monitor).Top;
       fMonitorBiblia.Width := monitorInfo(monitor).Width;
       fMonitorBiblia.Height := monitorInfo(monitor).Height;
+      fMonitorBiblia.show;
 
       copiaDadosTelaExtendida();
 
@@ -15356,11 +15362,14 @@ begin
       else
         fMonitorBibliaBusca.BorderStyle := bsSizeable;
 
-      fMonitorBibliaBusca.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorBibliaBusca.Left := monitorInfo(monitor).Left;
       fMonitorBibliaBusca.Top := monitorInfo(monitor).Top;
       fMonitorBibliaBusca.Width := monitorInfo(monitor).Width;
       fMonitorBibliaBusca.Height := monitorInfo(monitor).Height;
+      fMonitorBibliaBusca.show;
 
       copiaDadosTelaExtendida();
 
@@ -15382,11 +15391,14 @@ begin
       else
         fMonitorCronometroCulto.BorderStyle := bsSizeable;
 
-      fMonitorCronometroCulto.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorCronometroCulto.Left := monitorInfo(monitor).Left;
       fMonitorCronometroCulto.Top := monitorInfo(monitor).Top;
       fMonitorCronometroCulto.Width := monitorInfo(monitor).Width;
       fMonitorCronometroCulto.Height := monitorInfo(monitor).Height;
+      fMonitorCronometroCulto.show;
 
       copiaDadosTelaExtendida();
 
@@ -15408,11 +15420,14 @@ begin
       else
         fMonitorSorteio.BorderStyle := bsSizeable;
 
-      fMonitorSorteio.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorSorteio.Left := monitorInfo(monitor).Left;
       fMonitorSorteio.Top := monitorInfo(monitor).Top;
       fMonitorSorteio.Width := monitorInfo(monitor).Width;
       fMonitorSorteio.Height := monitorInfo(monitor).Height;
+      fMonitorSorteio.show;
 
       copiaDadosTelaExtendida();
 
@@ -15434,11 +15449,14 @@ begin
       else
         fMonitorCronometro.BorderStyle := bsSizeable;
 
-      fMonitorCronometro.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorCronometro.Left := monitorInfo(monitor).Left;
       fMonitorCronometro.Top := monitorInfo(monitor).Top;
       fMonitorCronometro.Width := monitorInfo(monitor).Width;
       fMonitorCronometro.Height := monitorInfo(monitor).Height;
+      fMonitorCronometro.show;
 
       copiaDadosTelaExtendida();
 
@@ -15460,11 +15478,14 @@ begin
       else
         fMonitorPainelDinamico.BorderStyle := bsSizeable;
 
-      fMonitorPainelDinamico.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorPainelDinamico.Left := monitorInfo(monitor).Left;
       fMonitorPainelDinamico.Top := monitorInfo(monitor).Top;
       fMonitorPainelDinamico.Width := monitorInfo(monitor).Width;
       fMonitorPainelDinamico.Height := monitorInfo(monitor).Height;
+      fMonitorPainelDinamico.show;
 
       copiaDadosTelaExtendida();
 
@@ -15484,11 +15505,14 @@ begin
       else
         fMonitorTextoInterativo.BorderStyle := bsSizeable;
 
-      fMonitorTextoInterativo.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorTextoInterativo.Left := monitorInfo(monitor).Left;
       fMonitorTextoInterativo.Top := monitorInfo(monitor).Top;
       fMonitorTextoInterativo.Width := monitorInfo(monitor).Width;
       fMonitorTextoInterativo.Height := monitorInfo(monitor).Height;
+      fMonitorTextoInterativo.show;
 
       copiaDadosTelaExtendida();
 
@@ -15509,11 +15533,14 @@ begin
       else
         fMonitorRelogio.BorderStyle := bsSizeable;
 
-      fMonitorRelogio.show;
+      //A janela ja nasce no tamanho final: mostrar antes de dimensionar
+      //deixa um instante com o tamanho de design, e o que estiver dentro
+      //dela aparece esticado ate o redimensionamento.
       fMonitorRelogio.Left := monitorInfo(monitor).Left;
       fMonitorRelogio.Top := monitorInfo(monitor).Top;
       fMonitorRelogio.Width := monitorInfo(monitor).Width;
       fMonitorRelogio.Height := monitorInfo(monitor).Height;
+      fMonitorRelogio.show;
 
       copiaDadosTelaExtendida();
 
@@ -15967,13 +15994,15 @@ begin
     begin
       loadCol.Strings.Values['BIBLIA_IMG_E'] := lerParam('Biblia', 'Imagem Fundo', '');
       fMonitorBiblia.imgBiblia.Picture := imgBiblia.Picture;
+      //O tamanho vem antes do repinte: pintar a imagem com as medidas de
+      //design e depois ajustar mostra ela esticada por um instante.
+      ajustaImagem(fMonitorBiblia.imgBiblia,fMonitorBiblia.pnlBiblia,cbBibliaPosicaoFundo.ItemIndex+1);
 
       fMonitorBiblia.imgBiblia.Refresh;
       fMonitorBiblia.imgBiblia.Repaint;
       fMonitorBiblia.pnlBiblia.Refresh;
       fMonitorBiblia.pnlBiblia.Invalidate;
       fMonitorBiblia.pnlBiblia.Repaint;
-      ajustaImagem(fMonitorBiblia.imgBiblia,fMonitorBiblia.pnlBiblia,cbBibliaPosicaoFundo.ItemIndex+1);
     end;
   end;
 
@@ -15996,13 +16025,15 @@ begin
     begin
       loadCol.Strings.Values['BIBLIA_BUSCA_IMG_E'] := lerParam('Busca Biblica', 'Imagem Fundo', '');
       fMonitorBibliaBusca.imgBibliaBusca.Picture := imgBibliaBusca.Picture;
+      //O tamanho vem antes do repinte: pintar a imagem com as medidas de
+      //design e depois ajustar mostra ela esticada por um instante.
+      ajustaImagem(fMonitorBibliaBusca.imgBibliaBusca,fMonitorBibliaBusca.pnlBibliaBusca,cbBibliabPosicaoFundo.ItemIndex+1);
 
       fMonitorBibliaBusca.imgBibliaBusca.Refresh;
       fMonitorBibliaBusca.imgBibliaBusca.Repaint;
       fMonitorBibliaBusca.pnlBibliaBusca.Refresh;
       fMonitorBibliaBusca.pnlBibliaBusca.Invalidate;
       fMonitorBibliaBusca.pnlBibliaBusca.Repaint;
-      ajustaImagem(fMonitorBibliaBusca.imgBibliaBusca,fMonitorBibliaBusca.pnlBibliaBusca,cbBibliabPosicaoFundo.ItemIndex+1);
     end;
   end;
 
@@ -16026,13 +16057,15 @@ begin
     begin
       loadCol.Strings.Values['ES_IMG_E'] := lerParam('Escola Sabatina', 'Imagem Fundo', '');
       fMonitorCronometroCulto.imgEscSB.Picture := imgEscSB.Picture;
+      //O tamanho vem antes do repinte: pintar a imagem com as medidas de
+      //design e depois ajustar mostra ela esticada por um instante.
+      ajustaImagem(fMonitorCronometroCulto.imgEscSB,fMonitorCronometroCulto.pnlEscSB,cbEscSBPosicaoFundo.ItemIndex+1);
 
       fMonitorCronometroCulto.imgEscSB.Refresh;
       fMonitorCronometroCulto.imgEscSB.Repaint;
       fMonitorCronometroCulto.pnlEscSB.Refresh;
       fMonitorCronometroCulto.pnlEscSB.Invalidate;
       fMonitorCronometroCulto.pnlEscSB.Repaint;
-      ajustaImagem(fMonitorCronometroCulto.imgEscSB,fMonitorCronometroCulto.pnlEscSB,cbEscSBPosicaoFundo.ItemIndex+1);
     end;
   end;
 
@@ -16070,12 +16103,14 @@ begin
     begin
       loadCol.Strings.Values['SORTEIO_IMG_E'] := lerParam('Sorteio', 'Imagem Fundo', '');
       fMonitorSorteio.imgSorteio.Picture := imgSorteio.Picture;
+      //O tamanho vem antes do repinte: pintar a imagem com as medidas de
+      //design e depois ajustar mostra ela esticada por um instante.
+      ajustaImagem(fMonitorSorteio.imgSorteio,fMonitorSorteio.pnlSorteio,cbSorteioPosicaoFundo.ItemIndex+1);
       fMonitorSorteio.imgSorteio.Refresh;
       fMonitorSorteio.imgSorteio.Repaint;
       fMonitorSorteio.pnlSorteio.Refresh;
       fMonitorSorteio.pnlSorteio.Invalidate;
       fMonitorSorteio.pnlSorteio.Repaint;
-      ajustaImagem(fMonitorSorteio.imgSorteio,fMonitorSorteio.pnlSorteio,cbSorteioPosicaoFundo.ItemIndex+1);
     end;
   end;
 
@@ -16105,13 +16140,15 @@ begin
     begin
       loadCol.Strings.Values['CRONO_IMG_E'] := lerParam('Cronometro', 'Imagem Fundo', '');
       fMonitorCronometro.imgCrono.Picture := imgCrono.Picture;
+      //O tamanho vem antes do repinte: pintar a imagem com as medidas de
+      //design e depois ajustar mostra ela esticada por um instante.
+      ajustaImagem(fMonitorCronometro.imgCrono,fMonitorCronometro.pnlCrono,cbCronoPosicaoFundo.ItemIndex+1);
 
       fMonitorCronometro.imgCrono.Refresh;
       fMonitorCronometro.imgCrono.Repaint;
       fMonitorCronometro.pnlCrono.Refresh;
       fMonitorCronometro.pnlCrono.Invalidate;
       fMonitorCronometro.pnlCrono.Repaint;
-      ajustaImagem(fMonitorCronometro.imgCrono,fMonitorCronometro.pnlCrono,cbCronoPosicaoFundo.ItemIndex+1);
     end;
   end;
 
@@ -16133,13 +16170,15 @@ begin
     begin
       loadCol.Strings.Values['PAINELD_IMG_E'] := lerParam('Painel Dinamico', 'Imagem Fundo', '');
       fMonitorPainelDinamico.imgTxtPainelD.Picture := imgTxtPainelD.Picture;
+      //O tamanho vem antes do repinte: pintar a imagem com as medidas de
+      //design e depois ajustar mostra ela esticada por um instante.
+      ajustaImagem(fMonitorPainelDinamico.imgTxtPainelD,fMonitorPainelDinamico.pnlTxtPainelD,cbTxtPainelDPosicaoFundo.ItemIndex+1);
 
       fMonitorPainelDinamico.imgTxtPainelD.Refresh;
       fMonitorPainelDinamico.imgTxtPainelD.Repaint;
       fMonitorPainelDinamico.pnlTxtPainelD.Refresh;
       fMonitorPainelDinamico.pnlTxtPainelD.Invalidate;
       fMonitorPainelDinamico.pnlTxtPainelD.Repaint;
-      ajustaImagem(fMonitorPainelDinamico.imgTxtPainelD,fMonitorPainelDinamico.pnlTxtPainelD,cbTxtPainelDPosicaoFundo.ItemIndex+1);
     end;
   end;
 
@@ -16162,13 +16201,15 @@ begin
     begin
       loadCol.Strings.Values['RELOGIO_IMG_E'] := lerParam('Relogio', 'Imagem Fundo', '');
       fMonitorRelogio.imgRelogio.Picture := imgRelogio.Picture;
+      //O tamanho vem antes do repinte: pintar a imagem com as medidas de
+      //design e depois ajustar mostra ela esticada por um instante.
+      ajustaImagem(fMonitorRelogio.imgRelogio,fMonitorRelogio.pnlRelogio,cbRelogioPosicaoFundo.ItemIndex+1);
 
       fMonitorRelogio.imgRelogio.Refresh;
       fMonitorRelogio.imgRelogio.Repaint;
       fMonitorRelogio.pnlRelogio.Refresh;
       fMonitorRelogio.pnlRelogio.Invalidate;
       fMonitorRelogio.pnlRelogio.Repaint;
-      ajustaImagem(fMonitorRelogio.imgRelogio,fMonitorRelogio.pnlRelogio,cbRelogioPosicaoFundo.ItemIndex+1);
     end;
   end;
 
