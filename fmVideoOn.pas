@@ -8,8 +8,8 @@
   Os componentes são criados em tempo de execução para o projeto compilar sem
   instalar pacote no IDE.
 
-  O contrato com o resto do programa não mudou: definir videoID, Caption e
-  BorderStyle, chamar Show; Close encerra.
+  O contrato com o resto do programa: definir videoID, Caption e
+  BorderStyle, chamar Show e carregaPendente; Close encerra.
 }
 
 interface
@@ -96,6 +96,9 @@ type
     duracao: Double;
     estado: Integer;
 
+    //Carrega o vídeo definido em videoID; sem vídeo pendente, não faz nada
+    procedure carregaPendente;
+
     //Controle pelo painel do programa
     procedure reproduz;
     procedure pausa;
@@ -161,6 +164,11 @@ begin
 end;
 
 procedure TfVideoOn.FormActivate(Sender: TObject);
+begin
+  carregaPendente;
+end;
+
+procedure TfVideoOn.carregaPendente;
 begin
   if (Trim(videoID) = '') or (wvVideo = nil) then
     Exit;

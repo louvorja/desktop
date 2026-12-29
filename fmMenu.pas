@@ -3925,6 +3925,12 @@ begin
   fVideoOn.AlphaBlendValue := 0;
   fVideoOn.show;
 
+  //O OnActivate não basta: com a janela principal minimizada, fechar o vídeo
+  //não passa o foco a outra janela do programa, e ao reabrir a VCL entende que
+  //esta já era a ativa e não dispara o evento. Se ele disparou, o vídeo já foi
+  //carregado e esta chamada não faz nada.
+  fVideoOn.carregaPendente;
+
   fVideoOn.Left := monitorInfo(monitor).Left;
   fVideoOn.Top := monitorInfo(monitor).Top;
   fVideoOn.Width := monitorInfo(monitor).Width;
