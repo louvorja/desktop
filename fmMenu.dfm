@@ -31621,6 +31621,88 @@ object fmIndex: TfmIndex
                     Align = alRight
                     OnClick = sTabSheet14Show
                   end
+                  object btLitParaJson: TbsSkinButton
+                    Tag = 4
+                    AlignWithMargins = True
+                    Left = 450
+                    Top = 6
+                    Width = 150
+                    Height = 31
+                    Margins.Left = 6
+                    Margins.Top = 6
+                    Margins.Right = 6
+                    Margins.Bottom = 6
+                    HintImageIndex = 0
+                    TabOrder = 2
+                    SkinData = DM.bsSkinData1
+                    SkinDataName = 'button'
+                    DefaultFont.Charset = DEFAULT_CHARSET
+                    DefaultFont.Color = clWindowText
+                    DefaultFont.Height = 13
+                    DefaultFont.Name = 'Tahoma'
+                    DefaultFont.Style = []
+                    DefaultWidth = 0
+                    DefaultHeight = 0
+                    UseSkinFont = True
+                    Transparent = False
+                    CheckedMode = False
+                    AlwaysShowLayeredFrame = False
+                    UseSkinSize = False
+                    UseSkinFontColor = True
+                    RepeatMode = False
+                    RepeatInterval = 100
+                    AllowAllUp = False
+                    TabStop = True
+                    CanFocused = True
+                    Down = False
+                    GroupIndex = 0
+                    Caption = 'Converter p/ JSON'
+                    NumGlyphs = 1
+                    Spacing = 1
+                    Align = alRight
+                    OnClick = btLitParaJsonClick
+                  end
+                  object btLitParaIni: TbsSkinButton
+                    Tag = 4
+                    AlignWithMargins = True
+                    Left = 288
+                    Top = 6
+                    Width = 150
+                    Height = 31
+                    Margins.Left = 6
+                    Margins.Top = 6
+                    Margins.Right = 6
+                    Margins.Bottom = 6
+                    HintImageIndex = 0
+                    TabOrder = 3
+                    SkinData = DM.bsSkinData1
+                    SkinDataName = 'button'
+                    DefaultFont.Charset = DEFAULT_CHARSET
+                    DefaultFont.Color = clWindowText
+                    DefaultFont.Height = 13
+                    DefaultFont.Name = 'Tahoma'
+                    DefaultFont.Style = []
+                    DefaultWidth = 0
+                    DefaultHeight = 0
+                    UseSkinFont = True
+                    Transparent = False
+                    CheckedMode = False
+                    AlwaysShowLayeredFrame = False
+                    UseSkinSize = False
+                    UseSkinFontColor = True
+                    RepeatMode = False
+                    RepeatInterval = 100
+                    AllowAllUp = False
+                    TabStop = True
+                    CanFocused = True
+                    Down = False
+                    GroupIndex = 0
+                    Caption = 'Converter p/ .ja'
+                    NumGlyphs = 1
+                    Spacing = 1
+                    Align = alRight
+                    OnClick = btLitParaIniClick
+                  end
                 end
               end
               object bsSkinTabSheet6: TbsSkinTabSheet
