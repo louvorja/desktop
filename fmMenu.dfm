@@ -18651,6 +18651,7 @@ object fmIndex: TfmIndex
             Style = bscbEditStyle
             OnChange = busBibliaLivroChange
             OnExit = busBibliaLivroExit
+            OnKeyPress = busBibliaLivroKeyPress
           end
         end
         object bsSkinExPanel8: TbsSkinExPanel
@@ -18895,6 +18896,7 @@ object fmIndex: TfmIndex
             Style = bscbEditStyle
             OnChange = busBibliaCapituloChange
             OnExit = busBibliaCapituloExit
+            OnKeyPress = busBibliaCapituloKeyPress
           end
         end
         object bsSkinExPanel5: TbsSkinExPanel
