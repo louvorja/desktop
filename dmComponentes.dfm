@@ -203,7 +203,7 @@ object DM: TDM
   object qrSLIDE_MUSICA_ALBUM: TFDQuery
     Connection = ADO
     SQL.Strings = (
-      'SELECT'
+      'SELECT DISTINCT'
       '  A.ID_ALBUM,'
       '  A.FAIXA,'
       '  A.FAIXA||" - "||M.NOME AS NOME_FAIXA,'
