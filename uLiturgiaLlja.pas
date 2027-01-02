@@ -70,6 +70,22 @@ function nomeLivreNoPacote(usados: TStrings; const nomeArquivo: string): string;
 procedure gravaLlja(const destino, jsonDoDia: string; nomes, origens: TStrings;
   progresso: TProgressoLlja = nil);
 
+//Atualiza SO o manifesto do pacote, ACRESCENTANDO ao fim em vez de regravar
+//tudo. nomes e origens sao as mesmas listas do gravaLlja, e servem aqui para
+//conferir que o conjunto de arquivos do pacote nao mudou.
+//
+//POR QUE EXISTE: quase toda mexida na guia Avulsa muda so o manifesto --
+//reordenar, renomear, trocar de cor, anotar. Regravar o pacote inteiro para
+//isso custa caro: medido em 136,2 MB/s, um pacote de 734 MB leva ~5,4 s e
+//1,5 GB de entrada e saida para atualizar algumas centenas de bytes.
+//
+//Devolve False quando nao da -- arquivo entrou ou saiu do pacote, lixo de
+//trocas anteriores acumulado, teto do formato. Ai quem chama usa o gravaLlja,
+//que reescreve tudo e de quebra compacta. Ver o uZipNoLugar para o porque de
+//escrever no fim ser seguro, inclusive contra queda de energia.
+function atualizaManifestoLlja(const destino, jsonDoDia: string;
+  nomes, origens: TStrings): Boolean;
+
 //Abre o pacote: extrai o conteudo para pastaDestino (criada se preciso) e
 //devolve o texto do manifesto, que NAO vai para o disco. Levanta excecao com
 //mensagem pronta quando o pacote deve ser recusado.
@@ -125,7 +141,7 @@ function nomeDentroDaPasta(const caminho, pasta: string): string;
 implementation
 
 uses
-  System.Zip;
+  System.Zip, uZipNoLugar;
 
 //Separador do zip e a barra normal, mas pacote feito no Windows pode trazer a
 //invertida. Tudo e comparado na forma normalizada.
@@ -439,6 +455,47 @@ begin
     end;
   finally
     zip.Free;
+  end;
+end;
+
+function atualizaManifestoLlja(const destino, jsonDoDia: string;
+  nomes, origens: TStrings): Boolean;
+var
+  esperadas: TStringList;
+  i, cresceu: Integer;
+  nome, origem: string;
+begin
+  Result := False;
+
+  if (nomes = nil) <> (origens = nil) then
+    Exit;
+
+  if (nomes <> nil) and (nomes.Count <> origens.Count) then
+    Exit;
+
+  esperadas := TStringList.Create;
+  try
+    esperadas.Add(MANIFESTO_LLJA);
+
+    //O MESMO filtro do gravaLlja, e isto e o que faz a conferencia valer: o
+    //conjunto esperado tem de ser exatamente o que uma regravacao produziria.
+    //Origem que sumiu do disco nao entra la, entao nao pode entrar aqui.
+    if (nomes <> nil) then
+      for i := 0 to nomes.Count - 1 do
+      begin
+        nome := Trim(nomes[i]);
+        origem := Trim(origens[i]);
+
+        if (nome = '') or (origem = '') or not FileExists(origem) then
+          Continue;
+
+        esperadas.Add(PASTA_ARQUIVOS_LLJA + '/' + nome);
+      end;
+
+    Result := trocaEntradaAcrescentando(destino, MANIFESTO_LLJA,
+                TEncoding.UTF8.GetBytes(jsonDoDia), esperadas, cresceu);
+  finally
+    esperadas.Free;
   end;
 end;
 

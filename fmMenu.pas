@@ -1868,6 +1868,8 @@ type
     procedure bsSkinSpeedButton37Click(Sender: TObject);
     procedure sTabSheet12Show(Sender: TObject);
     procedure sTabSheet14Show(Sender: TObject);
+    procedure btLitParaJsonClick(Sender: TObject);
+    procedure btLitParaIniClick(Sender: TObject);
     procedure slbTabelasListBoxClick(Sender: TObject);
     procedure bsSkinButton15Click(Sender: TObject);
     procedure DBGridDrawColumnCell(Sender: TObject; const Rect: TRect; DataCol: Integer; Column: TbsColumn; State: TGridDrawState);
@@ -2103,7 +2105,11 @@ type
     function openDialog(tipo:string = '';filtros:string = '';param:string = '';multiplos:boolean = False;diretorio_inicial:string = '';titulo_dialog: string = '';nome_arquivo:string = ''):string;
     function saveDialog(tipo:string = '';filtros:string = '';param:string = '';diretorio_inicial:string = '';titulo_dialog: string = '';nome_arquivo:string = ''):string;
     function pastaInicialSeletorLiturgia: string;
-    function liturgiaAvulsaAberta: Boolean;
+    //Devolve o REGISTRO, e nao um booleano: quem pergunta quer saber se
+    //aquele dia aceita diretorio ou onde o seletor abre, nao qual e o numero
+    //dele. Substituiu o liturgiaAvulsaAberta, que obrigava quem chamava a
+    //saber que a Avulsa existe. Ver TRegrasDoDia no uLiturgiaTroca.
+    function regrasDoDiaAberto: TRegrasDoDia;
     procedure bsSkinButton43Click(Sender: TObject);
     procedure bsAppMenu1Items7Click(Sender: TObject);
     procedure btExecSQLClick(Sender: TObject);
@@ -2195,6 +2201,11 @@ type
     procedure busBibliaLivroExit(Sender: TObject);
     procedure busBibliaCapituloExit(Sender: TObject);
     procedure busBibliaCapituloChange(Sender: TObject);
+    procedure busBibliaLivroKeyPress(Sender: TObject; var Key: Char);
+    procedure busBibliaCapituloKeyPress(Sender: TObject; var Key: Char);
+    procedure selecionaLivroBiblia(Sender: TObject);
+    procedure selecionaCapituloBiblia(Sender: TObject);
+    function indiceDoTextoNaLista(lista: TStrings; const texto: string): Integer;
     procedure bsSkinTabSheet5Show(Sender: TObject);
     procedure opcCronoCTempoClick(Sender: TObject);
     procedure meESDuracaoChange(Sender: TObject);
@@ -2243,6 +2254,10 @@ type
     procedure RestartApplication;
   private
     { Private declarations }
+    //Trava de reentrancia da escolha de livro/capitulo na biblia. Os
+    //DBCtrlGridBiblia*Click escrevem o ItemIndex dos combos, e atribuir
+    //ItemIndex em combo skinned dispara o OnChange.
+    biblia_selecionando: Boolean;
     //Trava de reentrancia do OnChange dos campos de imagem de fundo: ele
     //chama o OnExit, que reescreve o proprio texto do campo.
     aplicando_imagem_fundo: Boolean;
@@ -2272,6 +2287,10 @@ type
     FLitCache: TCustomIniFile;
     FLitSelo: string;
 
+    //A lista de imagens das duas notas musicais. Criada na primeira vez que
+    //um item de música é desenhado e liberada no FormDestroy.
+    FNotasMusica: TbsPngImageList;
+
     //Os componentes-modelo do item de liturgia já serializados, um
     //TMemoryStream por nome de modelo. Ver fluxoDoModelo.
     FModelosClonados: TStringList;
@@ -2283,6 +2302,12 @@ type
     //Paineis que o apagaItemLiturgia escondeu e a repintura seguinte
     //destroi. Ver o laco do desenhaLiturgia.
     FPaineisApagados: TStringList;
+
+    //Travas da conversão do INI para JSON (ver garanteLiturgiaEmJson).
+    convertendoLiturgia: Boolean;
+    //Depois de uma falha o programa desiste pela sessão: avisar a cada
+    //alteração seria pior que o problema.
+    conversaoLiturgiaFalhou: Boolean;
 
     const
       VERSAO_MIN_BD: integer = 140;
@@ -2371,6 +2396,25 @@ type
     //cache enquanto o selo não muda, e quem chama NÃO libera.
     function liturgiaParaLeitura: TCustomIniFile;
     procedure invalidaCacheLiturgia;
+
+    //Converte o liturgia.ja para liturgia.json. Ver o corpo: não é um
+    //conversor novo, é o mesmo TLiturgiaArq.copiaDe da exportação.
+    procedure garanteLiturgiaEmJson;
+
+    //Qual dos dois arquivos de liturgia está valendo. Vazio quando não há
+    //nenhum.
+    function arquivoLiturgiaAtual: string;
+
+    //O que a conversao PERDEU, ou '' se nao perdeu nada. Ver o corpo: a
+    //conferencia e contar seccao e chave nas duas pontas.
+    function perdaNaConversao(origem, saida: TCustomIniFile): string;
+
+    //Quantas secoes o ARQUIVO tem, contadas nos bytes dele.
+    function secoesNoArquivo(const caminho: string): Integer;
+
+    //O caminho inverso do garanteLiturgiaEmJson. Diagnóstico, pelo botão da
+    //guia do desenvolvedor.
+    procedure converteLiturgiaParaIni;
     function seloLiturgia: string;
 
     //O subtítulo de um item agendado: o arquivo que a data dele resolve.
@@ -2380,6 +2424,11 @@ type
     //permite montar a lista sem o OnClick do checkbox gravar o arquivo.
     procedure pintaMarcacaoItemLiturgia(panel: TPanel;
       titulo, subtitulo: TbsSkinStdLabel; marcado: Boolean);
+
+    //A NOTA MUSICAL do item de música: lista de imagens própria, montada em
+    //código. Ver o corpo.
+    function notasMusica: TbsPngImageList;
+    function indiceNotaMusical(fundo: TColor): Integer;
 
     //Junta o realinhamento e a pintura da lista num só. Ver o corpo.
     procedure travaRedesenho(c: TWinControl);
@@ -2470,6 +2519,10 @@ uses
 {$R *.dfm}
 
 const
+  //Passo do Top usado para ordenar os painéis da liturgia. Ver o comentário
+  //no carregaItemLiturgia.
+  PASSO_ORDEM = 100;
+
   //Página de download do codec pack que o player interno (MCI) exige para
   //vídeo. Aponta para a página, não para o instalador: o nome do arquivo muda
   //a cada versão lançada.
@@ -2559,6 +2612,9 @@ begin
   //Libera o documento em cache da liturgia.
   invalidaCacheLiturgia;
 
+  //A lista das notas musicais é nossa, criada em código (ver notasMusica).
+  FreeAndNil(FNotasMusica);
+
   //OwnsObjects, entao os TMemoryStream dos modelos vao com ela.
   FreeAndNil(FModelosClonados);
 end;
@@ -2566,6 +2622,7 @@ end;
 procedure TfmIndex.FormKeyUp(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   t: integer;
+  digitandoBusca: Boolean;
 begin
   if ((Key = VK_UP) or (Key = VK_DOWN)) and (Shift = []) and
      (Screen.ActiveControl = txtBusca) then
@@ -2730,13 +2787,24 @@ begin
 
   else if (PageControl1.Visible) and (PageControl1.ActivePage = tsBiblia) then
   begin
-    if (Screen.ActiveControl.Tag <> 9999) then
+    //O campo "Localizar" do versiculo leva Tag 9999 porque precisa das setas
+    //ESQUERDA e DIREITA para andar com o cursor dentro do texto -- ali o
+    //operador digita intervalo ("10-12"). Mas CIMA, BAIXO, PgUp e PgDn nao
+    //fazem nada dentro de um edit de uma linha, e sao justamente o que o
+    //passador de slides manda: barrando as quatro junto, quem digitava o
+    //versiculo e dava Enter ficava com a seta sem efeito nenhum, porque o
+    //foco continua no campo. Guarda especifica em vez da grossa, como ja
+    //foi feito no campo de busca de musicas.
+    digitandoBusca := (Screen.ActiveControl = busBibliaVersiculo);
+    if (Screen.ActiveControl.Tag <> 9999) or digitandoBusca then
     begin
-      if ((Key = VK_UP) or (Key = VK_LEFT) or (Key = VK_PRIOR)) then
+      if (Key = VK_UP) or (Key = VK_PRIOR) or
+         ((Key = VK_LEFT) and not digitandoBusca) then
       begin
         btBibVersAntClick(Sender)
       end
-      else if ((Key = VK_DOWN) or (Key = VK_RIGHT) or (Key = VK_NEXT)) then
+      else if (Key = VK_DOWN) or (Key = VK_NEXT) or
+              ((Key = VK_RIGHT) and not digitandoBusca) then
       begin
         btBibVersSegClick(Sender);
       end;
@@ -2744,10 +2812,16 @@ begin
   end
   else if (PageControl1.Visible) and (PageControl1.ActivePage = tsBuscaBiblica) then
   begin
-    if (Screen.ActiveControl.Tag <> 9999) then
+    //Mesma coisa do campo de versiculo acima: o campo de busca leva Tag 9999
+    //pelas setas laterais, e com isso as outras quatro teclas tambem morriam
+    //ali.
+    digitandoBusca := (Screen.ActiveControl = txtBibLocaliza);
+    if (Screen.ActiveControl.Tag <> 9999) or digitandoBusca then
     begin
-      if ((Key = VK_UP) or (Key = VK_LEFT) or (Key = VK_PRIOR)) then btBibBusVersAntClick(Sender)
-      else if ((Key = VK_DOWN) or (Key = VK_RIGHT) or (Key = VK_NEXT)) then btBibBusVersSegClick(Sender);
+      if (Key = VK_UP) or (Key = VK_PRIOR) or
+         ((Key = VK_LEFT) and not digitandoBusca) then btBibBusVersAntClick(Sender)
+      else if (Key = VK_DOWN) or (Key = VK_NEXT) or
+              ((Key = VK_RIGHT) and not digitandoBusca) then btBibBusVersSegClick(Sender);
     end;
   end
 
@@ -3863,6 +3937,12 @@ begin
   fVideoOn.AlphaBlend := True;
   fVideoOn.AlphaBlendValue := 0;
   fVideoOn.show;
+
+  //O OnActivate não basta: com a janela principal minimizada, fechar o vídeo
+  //não passa o foco a outra janela do programa, e ao reabrir a VCL entende que
+  //esta já era a ativa e não dispara o evento. Se ele disparou, o vídeo já foi
+  //carregado e esta chamada não faz nada.
+  fVideoOn.carregaPendente;
 
   fVideoOn.Left := monitorInfo(monitor).Left;
   fVideoOn.Top := monitorInfo(monitor).Top;
@@ -6522,6 +6602,127 @@ begin
   end;
 end;
 
+{ ------------------------------------- a nota musical do item de musica }
+
+//Os indices das duas notas na lista que o notasMusica monta. Sao a ORDEM em
+//que elas entram la, e por isso ficam aqui, visiveis para as duas rotinas:
+//a ordem de insercao e estas constantes sao a MESMA decisao, e separa-las
+//deixaria inverter uma sem a outra -- as notas trocariam de lugar sem erro
+//de compilacao.
+const
+  NOTA_CLARA_IDX  = 0;   //para fundo escuro
+  NOTA_ESCURA_IDX = 1;   //para fundo claro
+
+//A NOTA MUSICAL do item de musica, em lista de imagens propria.
+//
+//O icone era o LOGOTIPO DA COLETANEA, escolhido pelo subtipo (47 Hinario,
+//46 Novo Tempo, 45 Diversas, 60 generico). Duas coisas erradas:
+//
+//  - de significado: aquilo diz DE ONDE A MUSICA VEIO, que nao e o que o
+//    item e -- e o subtitulo ja diz isso por escrito;
+//  - de contraste: foram desenhados para o fundo escuro fixo que o
+//    lit_modItem_bticon tinha no .dfm ($004F0000), e esse quadrado hoje e A
+//    COR QUE O USUARIO ESCOLHEU para o item. Em item de cor clara eles
+//    somem.
+//
+//POR QUE LISTA PROPRIA, e nao dois itens novos no DM.ico_24x24:
+//
+//  - o DM.ico_24x24 mora no dmComponentes.dfm, que tem ~6,9 MB. Acrescentar
+//    dois icones ali significa a IDE reescrever o blob daquele arquivo
+//    inteiro, por dois PNG. Criando em codigo, a alteracao fica contida
+//    neste .pas;
+//  - e, se alguem tentar acrescentar editando o .dfm A MAO, nao funciona e
+//    nao avisa. O TbsPngImageView.Paint, no ramo do PngImageList, so desenha
+//    quando FImageIndex < FPngImageList.Count -- e esse Count e o da LISTA
+//    DE BITMAPS HERDADA do TCustomImageList, nao o do PngImages (conferido
+//    no fonte do componente: bspngimagelist.pas, Paint e
+//    TbsPngImageItem.Create). O blob "Bitmap = {...}" e lido DEPOIS do
+//    PngImages e repoe a lista herdada com as 109 de sempre, entao o Count
+//    fica em 109 e o quadrado sai VAZIO, sem erro nenhum. Pela IDE o Count
+//    acompanharia; a mao, nao.
+//
+//Aqui, criando em codigo, o PngImages.Add passa pelo InsertBitmap e o Count
+//acompanha.
+//
+//A geometria do PNG e a reamostragem do emoji U+266B numa grade de 24: nota
+//quase quadrada ocupando a grade inteira, barra inclinada e cabecas em
+//alturas diferentes (na mesma altura elas encostam e viram um borrao). O
+//alfa tem 16 niveis.
+function TfmIndex.notasMusica: TbsPngImageList;
+const
+  //24x24 RGBA. A clara e para fundo escuro; a escura, para fundo claro.
+  NOTA_CLARA =
+    'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAAXNSR0IArs4c6QAAAARnQU1B' +
+    'AACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAADWSURBVEhL7ZXhDcIgEIUZwREcwREc' +
+    'wREcwRHcwBEcwREcxREcAd/XhIbgwWHLH5O+5GuaQu+9QDhCjHEtO3EUJ3EVuYL1Q8lBUOAi' +
+    'KHAXT/ESnpoGI/QfBm/Bkj3ET3uQiwI3QYGzYE/2wvuv28Aar5FrMzDJtRmY5BpmwJlIvSrX' +
+    'agM6KQewpi+DapIKnPCWZgM3iQEtw9Ns4CYxoLm1xPhk0JXEoFzGUlxUk0FXEgP2i1Zdim+E' +
+    'nubx6EpSAZN0hQK12M95TprkJllKenGTLMX8OI4YPo1Smxx1eIn4AAAAAElFTkSuQmCC';
+  NOTA_ESCURA =
+    'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAAXNSR0IArs4c6QAAAARnQU1B' +
+    'AACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAEESURBVEhL1dVhDcIwEAXgSUBCJSAB' +
+    'CUhAAhJwgAQkIAEpSEAC3Ftyy73ySnuDPzT5CBnvepctdFMp5VsbszN7czLPYFIFta3BBkeD' +
+    'DS7mZu4mbqZ8bKAKsv6jwcPgll1N6hnEIDY4G2xwMHgmWL264Qbq9xaqUwFHwQSqUwFHwQSq' +
+    'UwFHwQSqUwFHwQSqUwFHwQSqUwFHwQSqUwFHwQ4sP6uoToUdBRtwkuIPGLPRWwMsOUkD/uEx' +
+    'V1sadCcRcGSobLQ06E4i4HBTWYff5wZDkwj1bazhRTU3GJpEwMJRXedxDUPPOXwMTdKA5a9Q' +
+    'wF54nkvGQ91J1vIvWB8nWUte/J0yvQDcY7mCixSZ6gAAAABJRU5ErkJggg==';
+  LADO = 24;
+
+  procedure acrescenta(lista: TbsPngImageList; const b64: string);
+  var
+    fluxo: TBytesStream;
+  begin
+    fluxo := TBytesStream.Create(TNetEncoding.Base64.DecodeStringToBytes(b64));
+    try
+      TbsPngImageItem(lista.PngImages.Add).PngImage.LoadFromStream(fluxo);
+    finally
+      fluxo.Free;
+    end;
+  end;
+
+var
+  lista: TbsPngImageList;
+begin
+  if Assigned(FNotasMusica) then
+    Exit(FNotasMusica);
+
+  //So publica o campo com a lista PRONTA: se um acrescenta levantasse, o
+  //campo ficaria nao-nil com meia lista dentro e o Exit(FNotasMusica) acima
+  //devolveria isso pelo resto da sessao -- e ai o quadrado ficaria vazio,
+  //calado, que e o modo de falha que esta rotina existe para evitar.
+  lista := TbsPngImageList.Create(Self);
+
+  //ANTES de acrescentar: o InsertBitmap usa o Width/Height da lista, e o
+  //DoDraw desenha no retangulo dela.
+  lista.Width := LADO;
+  lista.Height := LADO;
+
+  //A ORDEM AQUI e o que define NOTA_CLARA_IDX e NOTA_ESCURA_IDX.
+  acrescenta(lista, NOTA_CLARA);
+  acrescenta(lista, NOTA_ESCURA);
+
+  FNotasMusica := lista;
+  Result := lista;
+end;
+
+//Qual das duas notas sobre este fundo. Mesma conta do contraste de texto.
+//
+//TColor e $00BBGGRR: o VERMELHO esta no byte BAIXO. Trocar a ordem faz a
+//conta PARECER certa e dar o resultado invertido em cor saturada.
+function TfmIndex.indiceNotaMusical(fundo: TColor): Integer;
+var
+  v: Longint;
+  lum: Integer;
+begin
+  v := ColorToRGB(fundo);
+  lum := ((v and $FF) * 30 + ((v shr 8) and $FF) * 59 +
+          ((v shr 16) and $FF) * 11) div 100;
+
+  if (lum < 128)
+    then Result := NOTA_CLARA_IDX
+    else Result := NOTA_ESCURA_IDX;
+end;
+
 procedure TfmIndex.carregaItemLiturgia(item: string; ordem: integer);
 var
   i: integer;
@@ -6655,13 +6856,22 @@ begin
 
   if (tipo = 'musica') and Assigned(imgIcone) then
   begin
-    if (subtipo = 'hasd')
-      then imgIcone.ImageIndex := 47
-    else if (subtipo = 'ja')
-      then imgIcone.ImageIndex := 46
-    else if (subtipo = 'div')
-      then imgIcone.ImageIndex := 45
-    else imgIcone.ImageIndex := 60;
+    //NOTA MUSICAL, e nao mais o logotipo da coletanea de onde a musica veio
+    //(era 47 Hinario, 46 Novo Tempo, 45 Diversas, 60 generico). Ver
+    //notasMusica: aqueles icones carregam a cor deles e foram desenhados
+    //para o fundo escuro fixo que o quadrado tinha no .dfm -- hoje esse
+    //quadrado e a cor que o usuario escolheu, e em cor clara eles somem.
+    //
+    //Sao duas notas porque num TbsPngImageView A COR E DO PNG: a escolha e
+    //pela luminancia da cor do item.
+    //
+    //A LISTA PRIMEIRO, e a ordem importa: PngImageList e escrita direta no
+    //campo (read FPngImageList write FPngImageList), sem setter e sem
+    //repintar; quem repinta e o SetImageIndex. Invertendo as duas, o indice
+    //seria aplicado enquanto a lista ainda e a ico_24x24 herdada do clone,
+    //e o quadrado ficaria com o icone errado ate o proximo repaint.
+    imgIcone.PngImageList := notasMusica;
+    imgIcone.ImageIndex := indiceNotaMusical(corItem);
 
     //Lia o lerParam(item, 'musica') DUAS vezes na mesma decisao;
     //agora e uma leitura, guardada aqui.
@@ -6735,8 +6945,27 @@ begin
   if (tipo = 'itensagendados') and Assigned(imgIcone)
     then imgIcone.ImageIndex := 83;
 
+  //PASSO FIXO, e nunca a altura DESTE painel. O Top aqui não posiciona
+  //nada -- os painéis são alTop e a VCL realinha todos em seguida --, ele
+  //serve só para dizer em que ORDEM eles entram, porque o DoAlign empilha
+  //por Top (TWinControl.InsertBefore compara C1.Top < C2.Top).
+  //
+  //A conta antiga era (panel.Height + 20) * (ordem + 3), e panel.Height
+  //vale 56 no item comum e 36 na divisória. Ou seja: cada tipo andava num
+  //passo diferente (76 contra 56), e a divisória recebia um Top
+  //proporcionalmente menor, com o desvio crescendo a cada posição. Na
+  //ordem 12 a divisória caía no Top de um item da ordem 9 e a lista
+  //aparecia fora de ordem.
+  //
+  //E não parava na tela: o move_MouseUp grava a ordem lida dos Tops, então
+  //bastava arrastar um item qualquer -- ou só clicar na alça -- para a
+  //ordem torta ser gravada por cima da boa. Trocar de dia e voltar mostrava
+  //a liturgia embaralhada, e cada arraste piorava.
+  //
+  //PASSO_ORDEM só precisa ser maior que a maior altura de item somada à
+  //maior margem (56 + 20), para que ordens distintas nunca se cruzem.
   if (ordem > 0) then
-    panel.Top := (panel.Height + 20) * (ordem + 3);
+    panel.Top := PASSO_ORDEM * (ordem + 3);
 
   //Ligado SEMPRE, e nao so durante o arraste como era antes: a lista e
   //repintada inteira a cada alteracao, e sem isto a montagem pisca.
@@ -6800,7 +7029,7 @@ begin
 
   //Sob demanda, so quando a Avulsa e aberta: extrair na abertura do
   //programa pagaria o custo toda vez, inclusive para quem nao vai usar.
-  if (semana = DIA_AVULSA) then
+  if RegrasDoDia(semana).reconstroiDoPacote then
     garanteArquivosAvulsa;
 
   itens := TStringList.Create;
@@ -7248,7 +7477,7 @@ begin
   //A guia Avulsa nao e dia da semana nenhum, entao nao ha ocorrencia a
   //calcular: o unico ancoradouro que faz sentido ali e hoje. Sem isto a
   //conta devolveria uma data arbitraria para o dia 8.
-  if (dia < PRIMEIRO_DIA) or (dia > 7) then
+  if not RegrasDoDia(dia).temDataDeCulto then
     Exit(agora);
 
   deslocamento := dia - DayOfWeek(agora);
@@ -7262,6 +7491,143 @@ end;
 function TfmIndex.caminhoLiturgiaJson: string;
 begin
   Result := dir_dados + ChangeFileExt(arq_liturgia, '.json');
+end;
+
+//Qual dos dois arquivos de liturgia manda AGORA, ou '' quando nao existe
+//nenhum (instalacao nova, antes de a primeira liturgia ser montada).
+//
+//A ORDEM E A MESMA DO abreIniLiturgia, e tem de ser: uma tela de diagnostico
+//que mostrasse o arquivo que NAO esta sendo lido e pior que nao mostrar nada
+//-- ela seria usada justamente para entender por que a liturgia esta como
+//esta, e responderia pelo arquivo errado.
+//O QUE A CONVERSAO PERDEU, contando as unidades nas DUAS PONTAS.
+//
+//Nao e zelo: olhar o arquivo gerado nao serve, porque conversor que perde
+//metade do conteudo produz um arquivo PERFEITAMENTE VALIDO -- foi assim que
+//um #0 no meio de uma anotacao jogou fora 24 secoes e 7 anotacoes sem erro
+//nenhum, e so a contagem nas duas pontas pegou.
+//
+//E ha um caminho que chega aqui com a origem VAZIA e sem excecao nenhuma: o
+//abreIniLiturgia tem uma escada de reparo que, no ultimo degrau, poe o
+//arquivo de lado como .corrupt e devolve um TMemIniFile VAZIO. Sem esta
+//conferencia a conversao gravaria um liturgia.json vazio, ele viraria o
+//autoritativo e o .ja seria renomeado em seguida -- liturgia aparentemente
+//apagada, em silencio.
+//
+//Compara SECAO e CHAVE, nao bytes: os dois formatos escrevem o mesmo
+//conteudo de jeitos diferentes, entao comparar tamanho nao diria nada.
+//Saida com MAIS do que a origem nao e perda e passa.
+//
+//CHAVE DE VALOR VAZIO NAO CONTA, e isto foi MEDIDO numa conversao de ida e
+//volta do arquivo real, nao suposto: das 329 chaves do INI, 92 nao voltaram
+//-- e as 92 eram vazias (subitem= e checked=), nenhuma com valor. O
+//conversor descarta valor vazio de proposito (TStringList.Values[x] := ''
+//apaga a entrada) e o formato garante padrao para todo campo na leitura.
+//Contar as vazias faria esta guarda recusar a conversao NORMAL.
+function TfmIndex.perdaNaConversao(origem, saida: TCustomIniFile): string;
+var
+  secoes, chaves: TStringList;
+  i, k: Integer;
+begin
+  Result := '';
+
+  secoes := TStringList.Create;
+  chaves := TStringList.Create;
+  try
+    origem.ReadSections(secoes);
+
+    for i := 0 to secoes.Count - 1 do
+    begin
+      if not saida.SectionExists(secoes[i]) then
+      begin
+        Result := 'a seção [' + secoes[i] + '] não chegou ao arquivo novo';
+        Exit;
+      end;
+
+      //O [Geral] E RECONSTRUIDO, nao copiado: o envelope guarda uma lista
+      //de dias, e a ordem e o AlteraOrdem de cada um saem de volta dali na
+      //leitura. Dia que nao tem item nenhum nao vira entrada, entao o
+      //AlteraOrdem-N dele desaparece -- de proposito, e sem perder
+      //conteudo. Conferir chave a chave aqui recusaria a conversao NORMAL,
+      //o que foi medido antes de esta linha existir. A existencia da secao
+      //ja foi conferida acima.
+      if SameText(secoes[i], 'Geral') then
+        Continue;
+
+      origem.ReadSection(secoes[i], chaves);
+
+      for k := 0 to chaves.Count - 1 do
+      begin
+        if (origem.ReadString(secoes[i], chaves[k], '') = '') then
+          Continue;
+
+        if (saida.ReadString(secoes[i], chaves[k], '') = '') then
+        begin
+          Result := 'a chave ' + chaves[k] + ' da seção [' + secoes[i] +
+                    '] perdeu o valor';
+          Exit;
+        end;
+      end;
+    end;
+  finally
+    chaves.Free;
+    secoes.Free;
+  end;
+end;
+
+//CONTA AS SECOES NOS BYTES DO ARQUIVO, por linha que comeca com '['.
+//
+//Serve para uma pergunta que a comparacao entre dois documentos NAO
+//responde: o leitor viu o arquivo inteiro? Ver o uso no
+//garanteLiturgiaEmJson.
+//
+//LE BYTES, e isso NAO e preciosismo -- foi medido: a primeira versao desta
+//funcao recebia o texto do leTextoDeArquivo, que usa TStringList.LoadFromFile
+//e portanto PARA NO MESMO #0. Ela contava o mesmo que o documento e a guarda
+//nunca disparava. Qualquer caminho que passe por TStrings herda a trucagem;
+//so os bytes contam o arquivo inteiro.
+//
+//Nao precisa decodificar: '[' e 0x5B e o UTF-8 nao usa esse byte dentro de
+//nenhum caractere de varios bytes.
+function TfmIndex.secoesNoArquivo(const caminho: string): Integer;
+var
+  fs: TFileStream;
+  buf: TBytes;
+  i: Integer;
+begin
+  Result := 0;
+
+  if not FileExists(caminho) then
+    Exit;
+
+  fs := TFileStream.Create(caminho, fmOpenRead or fmShareDenyNone);
+  try
+    if (fs.Size <= 0) then
+      Exit;
+
+    SetLength(buf, fs.Size);
+    fs.ReadBuffer(buf[0], fs.Size);
+  finally
+    fs.Free;
+  end;
+
+  for i := 0 to High(buf) do
+    if (buf[i] = Ord('[')) and
+       ((i = 0) or (buf[i - 1] = 10) or (buf[i - 1] = 13)) then
+      Inc(Result);
+end;
+
+function TfmIndex.arquivoLiturgiaAtual: string;
+begin
+  Result := caminhoLiturgiaJson;
+  if FileExists(Result) then
+    Exit;
+
+  Result := caminhoLiturgia;
+  if FileExists(Result) then
+    Exit;
+
+  Result := '';
 end;
 
 //Le o arquivo como texto, tolerando quem gravou em ANSI por fora.
@@ -7435,7 +7801,363 @@ begin
   Result := selo(caminhoLiturgiaJson) + '|' + selo(caminhoLiturgia);
 end;
 
-//Joga fora o documento em cache. Ele e reconstruido na leitura seguinte.
+//Converte o liturgia.ja para liturgia.json, com copia de seguranca antes.
+//
+//POR QUE CONVERTER: o JSON de troca passou a ser O formato da liturgia -- e o
+//mesmo arquivo que a exportacao gera, o que o usuario pode colar em %APPDATA%
+//e o manifesto de dentro do .llja. Manter o INI vivo ao lado dele
+//indefinidamente e passivo: dois formatos, dois caminhos de leitura e de
+//gravacao, e cada recurso novo precisando funcionar nos dois.
+//
+//Nao e um conversor novo: usa o mesmo TLiturgiaArq.copiaDe que a exportacao
+//das configuracoes ja usa. E converte a liturgia INTEIRA -- os sete dias e a
+//Avulsa --, porque converter em parte criaria dois arquivos com metade da
+//liturgia cada um.
+//
+//E PROCEDURE, nao function: nao ha o que devolver. Hoje quem chama e o botao
+//da guia do desenvolvedor, e o resultado aparece na propria guia; quando o
+//gatilho automatico existir, ele chamara depois de a alteracao ja estar
+//gravada, e tambem nao tera o que fazer com um "nao converti".
+procedure TfmIndex.garanteLiturgiaEmJson;
+var
+  origem, backup, destino, temp, marca, perda: string;
+  doc: TMemIniFile;
+  saida, conferido: TLiturgiaArq;
+  secoes: TStringList;
+begin
+  if conversaoLiturgiaFalhou then
+    Exit;
+
+  //Duas travas, as duas zeradas em finally. Trava de reentrancia presa
+  //significa NENHUMA CONVERSAO FUTURA, EM SILENCIO, que e a pior das falhas
+  //justamente por ser calada.
+  //
+  //A segunda: a sincronizacao do pacote GRAVA na liturgia ao reapontar um
+  //item, e essa gravacao volta a passar por este funil.
+  if convertendoLiturgia or sincronizandoAvulsa then
+    Exit;
+
+  origem := caminhoLiturgia;
+  destino := caminhoLiturgiaJson;
+
+  //Nada a fazer: ou ja esta em JSON, ou nao ha INI nenhum.
+  if FileExists(destino) or not FileExists(origem) then
+    Exit;
+
+  convertendoLiturgia := True;
+  temp := '';
+  try
+    try
+      marca := FormatDateTime('yyyymmddhhnnsszzz', Now);
+      backup := origem + '.backup.' + marca;
+
+      //1. COPIA (nunca move): renomear nao e backup. Se o passo seguinte
+      //falhasse, o usuario ficaria sem arquivo nenhum no nome que o
+      //programa procura.
+      if not CopyFile(PChar(origem), PChar(backup), True) then
+        raise Exception.Create('não foi possível copiar o liturgia.ja');
+
+      //2. Confere que a copia existe e tem o MESMO TAMANHO. Sem isto o
+      //backup poderia ser um arquivo truncado, que e PIOR que nenhum: da a
+      //impressao de rede sem ser rede.
+      //O FileSize devolve -1 quando o GetFileAttributesEx falha, e -1 = -1
+      //passaria a comparacao sem conferir nada. Exigir tamanho positivo na
+      //origem fecha isso.
+      if not FileExists(backup) or (FileSize(origem) <= 0) or
+         (FileSize(backup) <> FileSize(origem)) then
+        raise Exception.Create('a cópia de segurança saiu incompleta');
+
+      //3. Backup ruim, nao converte: conversao sem rede e exatamente o que
+      //o backup existe para evitar. (Os dois raise acima.)
+
+      //4. Grava o JSON no .tmp e troca de uma vez.
+      temp := destino + '.convertendo.tmp';
+
+      doc := abreIniLiturgia;
+      try
+        //A ORIGEM NAO PODE ESTAR VAZIA, e esta guarda e separada da
+        //conferencia de perda de proposito: o perdaNaConversao percorre as
+        //secoes DA ORIGEM, entao com a origem vazia nao ha o que percorrer
+        //e ele aprova. Medido: com um documento vazio aqui, a conversao
+        //gravava um liturgia.json de 86 bytes por cima de uma liturgia de
+        //7942 e renomeava o .ja em seguida. "Nao perdeu nada do que tinha"
+        //e "tinha alguma coisa" sao duas perguntas, e so a segunda pega
+        //este caso.
+        //
+        //COMO SE CHEGA AQUI: o abreIniLiturgia tem uma escada de reparo
+        //que, no ultimo degrau, poe o arquivo de lado como .corrupt e
+        //devolve um TMemIniFile VAZIO -- sem excecao nenhuma. O arquivo
+        //existe (o FileExists la em cima passou), entao documento sem
+        //secao nenhuma so pode ser isso.
+        secoes := TStringList.Create;
+        try
+          doc.ReadSections(secoes);
+
+          if (secoes.Count = 0) then
+            raise Exception.Create('o liturgia.ja foi lido como vazio -- ' +
+              'provavelmente está danificado');
+
+          //E O LEITOR TEM DE TER VISTO O ARQUIVO INTEIRO.
+          //
+          //Esta e a guarda que pega o caso que as outras duas NAO pegam, e
+          //ele e real: um #0 no meio do arquivo faz o TStrings.SetTextStr
+          //parar ali ("while P^ <> #0"), entao tudo o que vem depois nunca
+          //chega ao documento. MEDIDO num arquivo de verdade: 63 secoes no
+          //texto, 49 lidas, 14 descartadas em silencio -- e a conversao
+          //gravava o JSON com 49 e renomeava o original em seguida.
+          //
+          //Comparar documento com documento nao ve isso: a origem JA veio
+          //truncada, entao a saida "nao perdeu nada". A unica pergunta que
+          //responde e contar no TEXTO, que e o que o secoesNoTexto faz.
+          if (secoesNoArquivo(origem) > secoes.Count) then
+            raise Exception.Create('o liturgia.ja não pôde ser lido por ' +
+              'inteiro -- há um caractere inválido no meio dele, e o que ' +
+              'vem depois seria descartado');
+        finally
+          secoes.Free;
+        end;
+
+        saida := TLiturgiaArq.criaPara(temp);
+        try
+          saida.copiaDe(doc);
+          saida.UpdateFile;
+        finally
+          saida.Free;
+        end;
+
+        if not FileExists(temp) then
+          raise Exception.Create('o liturgia.json não foi gerado');
+
+        //CONFERE O ARQUIVO GRAVADO, nao o documento em memoria -- e a
+        //diferenca importa: a copia em memoria e fiel por construcao, e o
+        //que pode perder conteudo e a SERIALIZACAO. Releitura e a unica
+        //conferencia que mede o que o usuario vai ter no disco.
+        //
+        //E e isto que fecha o caminho do documento VAZIO: o abreIniLiturgia
+        //tem uma escada de reparo que, no ultimo degrau, poe o arquivo de
+        //lado como .corrupt e devolve um TMemIniFile vazio, sem excecao
+        //nenhuma. Sem conferir, a conversao gravaria um liturgia.json vazio,
+        //ele viraria o autoritativo e o .ja seria renomeado em seguida --
+        //liturgia aparentemente apagada, em silencio.
+        conferido := TLiturgiaArq.criaPara('');
+        try
+          conferido.carregaTexto(leTextoDeArquivo(temp));
+          perda := perdaNaConversao(doc, conferido);
+        finally
+          conferido.Free;
+        end;
+
+        if (perda <> '') then
+          raise Exception.Create('a conversão perderia conteúdo: ' + perda);
+      finally
+        doc.Free;
+      end;
+
+      if not MoveFileEx(PChar(temp), PChar(destino),
+                        MOVEFILE_REPLACE_EXISTING) then
+        raise Exception.Create('não foi possível gravar o liturgia.json');
+
+      temp := '';
+
+      //O arquivo autoritativo mudou no meio da sessao.
+      invalidaCacheLiturgia;
+
+      //5. E ai o original sai do caminho. O JSON tem precedencia na
+      //leitura, entao deixar o .ja no lugar e inofensivo ENQUANTO o JSON
+      //estiver legivel -- mas se um dia ele for considerado corrupto, a
+      //leitura cairia no INI DEFASADO sem ninguem perceber.
+      //
+      //Falha aqui nao desfaz a conversao (o JSON ja manda) e vai para o log.
+      if not RenameFile(origem, origem + '.convertido.' + marca) then
+        gravaLog('garanteLiturgiaEmJson: liturgia.ja convertido mas não ' +
+                 'pôde ser renomeado');
+
+      gravaLog('garanteLiturgiaEmJson: liturgia convertida para JSON ' +
+               '(backup em ' + ExtractFileName(backup) + ')');
+    except
+      on E: Exception do
+      begin
+        //FALHA NAO DESFAZ NADA E NAO BLOQUEIA NADA: a alteracao que
+        //disparou a conversao ja esta gravada, e o formato antigo continua
+        //sendo um que o programa le e grava. Nao ha o que perder.
+        try
+          if (temp <> '') and FileExists(temp) then
+            DeleteFile(PChar(temp));
+        except
+        end;
+
+        try
+          gravaLog('garanteLiturgiaEmJson: ' + E.ClassName + ' - ' + E.Message);
+        except
+        end;
+
+        //Avisa UMA VEZ e desiste pela sessao. Avisar em laco seria pior que
+        //o problema, e repetir a conversao da liturgia inteira a cada tecla
+        //num estado que ja falhou e trabalho jogado fora no pior momento
+        //possivel.
+        conversaoLiturgiaFalhou := True;
+
+        Application.MessageBox(PChar(
+          'Não foi possível converter o arquivo de liturgia para o novo ' +
+          'formato: ' + E.Message + '.' + sLineBreak + sLineBreak +
+          'Nada foi perdido -- a liturgia continua funcionando no formato ' +
+          'atual, e a conversão pode ser tentada de novo pelo botão da ' +
+          'guia do desenvolvedor.'),
+          TITULO, mb_ok + MB_ICONEXCLAMATION);
+      end;
+    end;
+  finally
+    convertendoLiturgia := False;
+  end;
+end;
+
+//Converte a liturgia de volta para o INI -- o caminho inverso do
+//garanteLiturgiaEmJson. E DIAGNOSTICO, pelo botao da guia de desenvolvedor:
+//serve para ver a mesma liturgia no formato antigo, ou para destravar uma
+//liturgia cujo JSON nao esteja sendo lido.
+//
+//NAO BASTA GRAVAR O .ja: o JSON tem precedencia na leitura (abreIniLiturgia),
+//entao deixar os dois no lugar faria o botao parecer nao ter feito nada. Por
+//isso o JSON SAI DO CAMINHO, com o mesmo cuidado que a importacao do formato
+//antigo ja toma nas configuracoes.
+//
+//O GATILHO AUTOMATICO AINDA NAO EXISTE -- nao ha rotina nenhuma com esse
+//papel no programa hoje, e o unico chamador da conversao e o botao desta
+//guia. Enquanto for assim a conversao DURA: o programa passa a ler e gravar
+//no .ja, e fica nele. Quando o gatilho entrar, no PR proprio, esta conversao
+//passa a valer so ate a proxima alteracao da liturgia -- e **a mensagem do
+//fim tem de mudar junto**, senao ela passa a mentir. Um aviso errado e pior que nenhum: o desenvolvedor usaria o
+//resultado como se fosse permanente, ou concluiria que a volta e um defeito.
+procedure TfmIndex.converteLiturgiaParaIni;
+var
+  doc: TLiturgiaArq;
+  conferido: TMemIniFile;
+  destino, temp, marca, perda: string;
+  texto: TStringList;
+begin
+  if not FileExists(caminhoLiturgiaJson) then
+  begin
+    Application.MessageBox(
+      'A liturgia já está no formato INI -- não há liturgia.json para converter.',
+      TITULO, mb_ok + MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  //Le pelo caminho de sempre: JSON ilegivel ja e posto de lado la, e devolver
+  //nil aqui e a resposta certa -- converter um documento vazio APAGARIA a
+  //liturgia, que e exatamente o oposto do que este botao existe para fazer.
+  doc := leLiturgiaJson;
+  if (doc = nil) then
+  begin
+    Application.MessageBox(
+      'Não foi possível ler o liturgia.json. Nada foi alterado.',
+      TITULO, mb_ok + MB_ICONEXCLAMATION);
+    Exit;
+  end;
+
+  marca := FormatDateTime('yyyymmddhhnnsszzz', Now);
+  destino := caminhoLiturgia;
+  temp := destino + '.convertendo.tmp';
+
+  try
+    try
+      //UTF-8 COM BOM, que e o que o garanteUtf8Liturgia e o abreIniLiturgia
+      //esperam encontrar: sem o BOM o LoadFromFile cairia no CP1252 e os
+      //acentos da liturgia iriam embora.
+      texto := TStringList.Create;
+      try
+        texto.Text := doc.comoIni;
+        texto.SaveToFile(temp, TEncoding.UTF8);
+      finally
+        texto.Free;
+      end;
+
+      if not FileExists(temp) then
+        raise Exception.Create('o liturgia.ja não foi gerado');
+
+      //CONTA AS UNIDADES, reabrindo o que foi gravado.
+      //
+      //Aqui ha um risco especifico que a contagem cobre sem precisar ser
+      //lembrado: o par acima e TStringList.Text seguido de SaveToFile, e o
+      //SetTextStr PARA NO PRIMEIRO #0 do texto -- foi exatamente assim que
+      //um conversor desta familia jogou fora 24 secoes em silencio. Hoje
+      //nenhum #0 chega ao documento, mas no dia em que a anotacao do dia
+      //passar a morar dentro da liturgia ele passa a chegar.
+      conferido := TMemIniFile.Create(temp, TEncoding.UTF8);
+      try
+        perda := perdaNaConversao(doc, conferido);
+      finally
+        conferido.Free;
+      end;
+
+
+      if (perda <> '') then
+        raise Exception.Create('a conversão perderia conteúdo: ' + perda);
+
+      //Troca de uma vez, como o gravaLiturgiaJson: liturgia pela metade e pior
+      //que conversao que nao aconteceu.
+      if not MoveFileEx(PChar(temp), PChar(destino),
+                        MOVEFILE_REPLACE_EXISTING) then
+        raise Exception.Create('não foi possível gravar o liturgia.ja');
+
+      temp := '';
+
+      //Se este passo falhar a conversao NAO VALEU: o JSON continua mandando
+      //na leitura, e o .ja recem-gravado e ignorado. Por isso e raise, e nao
+      //um aviso no log -- o inverso do que o garanteLiturgiaEmJson faz no
+      //passo equivalente, onde o arquivo novo ja manda.
+      if not RenameFile(caminhoLiturgiaJson,
+                        caminhoLiturgiaJson + '.convertido.' + marca) then
+        raise Exception.Create('o liturgia.ja foi gravado, mas o ' +
+          'liturgia.json não pôde sair do caminho, e é ele que continua ' +
+          'sendo lido');
+
+      //O arquivo autoritativo mudou no meio da sessão.
+      invalidaCacheLiturgia;
+
+      //A conversao automatica desistiu nesta sessao por ter falhado? O
+      //desenvolvedor acabou de escolher o INI de proposito, entao voltar a
+      //tentar na proxima alteracao e o comportamento normal.
+      conversaoLiturgiaFalhou := False;
+
+      gravaLog('converteLiturgiaParaIni: liturgia convertida para INI');
+
+      LiturgiaCalendarClick(nil);
+
+      //O TEXTO ACOMPANHA O GATILHO: com ele desligado a conversão fica, e
+      //dizer que ela se desfaz seria mentira. Ao ligar o gatilho, trocar por
+      //"qualquer alteração converte ela de volta para JSON automaticamente".
+      Application.MessageBox(
+        'Liturgia convertida para o formato INI (liturgia.ja).' +
+        sLineBreak + sLineBreak +
+        'O programa passa a ler e gravar neste arquivo. O liturgia.json foi ' +
+        'guardado ao lado, com ".convertido" no nome.',
+        TITULO, mb_ok + MB_ICONINFORMATION);
+    except
+      on E: Exception do
+      begin
+        try
+          if (temp <> '') and FileExists(temp) then
+            DeleteFile(PChar(temp));
+        except
+        end;
+
+        try
+          gravaLog('converteLiturgiaParaIni: ' + E.ClassName + ' - ' +
+                   E.Message);
+        except
+        end;
+
+        Application.MessageBox(PChar('Não foi possível converter: ' +
+          E.Message + '.'), TITULO, mb_ok + MB_ICONEXCLAMATION);
+      end;
+    end;
+  finally
+    doc.Free;
+  end;
+end;
+
+//INVALIDA O CACHE DE LEITURA DA LITURGIA.
 //
 //OS PONTOS QUE CHAMAM ISTO, auditados um a um pelo nome da rotina. A primeira
 //versao deste cache, numa branch perdida, afirmou que "todo escritor passa
@@ -7446,6 +8168,8 @@ end;
 //  gravaLiturgiaJson                        -> funil de toda gravacao em JSON
 //  abreIniLiturgia, no topo                 -> cobre o apagaParam e o pacote
 //  importaArquivoLiturgia (DOIS pontos)     -> troca o arquivo por fora
+//  garanteLiturgiaEmJson                    -> o arquivo autoritativo MUDA
+//  converteLiturgiaParaIni                  -> idem, no sentido inverso
 //  FormDestroy                              -> libera o objeto
 procedure TfmIndex.invalidaCacheLiturgia;
 begin
@@ -10809,8 +11533,22 @@ begin
 end;
 
 procedure TfmIndex.bsSkinButton34Click(Sender: TObject);
+var
+  arq: string;
 begin
-  abrirArquivo(dir_dados + 'liturgia.ja');
+  //O ARQUIVO QUE MANDA, nao o nome fixo: depois de converter, o liturgia.ja
+  //virou .convertido.<marca>, e abrir o nome antigo daria "arquivo nao
+  //encontrado" bem ao lado do memo que diz qual esta sendo lido.
+  arq := arquivoLiturgiaAtual;
+
+  if (arq = '') then
+  begin
+    Application.MessageBox('Não há arquivo de liturgia.', TITULO,
+                           mb_ok + MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  abrirArquivo(arq);
 end;
 
 procedure TfmIndex.bsSkinButton36Click(Sender: TObject);
@@ -11272,26 +12010,122 @@ begin
   gravaParam('Escola Sabatina', 'TempoFim', inttostr(opcCronoCTempo.ItemIndex));
 end;
 
+//Confirma o livro escolhido no campo "Localizar". Antes o OnChange so movia o
+//cursor da consulta: escolher um livro na lista NAO trocava o BIBLIA_LIVRO nem
+//recarregava os capitulos, entao clicar num capitulo em seguida trazia os
+//versiculos do livro ANTERIOR. Quem seleciona de verdade e o
+//DBCtrlGridBibliaLivroClick, que so rodava no OnExit.
+//
+//Precisa da trava: esse clique escreve busBibliaLivro.ItemIndex e chama o
+//clique do capitulo, que escreve busBibliaCapitulo.ItemIndex, e atribuir
+//ItemIndex em combo skinned dispara o OnChange.
+procedure TfmIndex.selecionaLivroBiblia(Sender: TObject);
+begin
+  if (biblia_selecionando) or (busBibliaLivro.ItemIndex < 0) then Exit;
+  biblia_selecionando := True;
+  try
+    DM.qrBIBLIA_LIVROS.Locate('ID', busBibliaLivro.ItemIndex+1, []);
+    DBCtrlGridBibliaLivroClick(Sender);
+  finally
+    biblia_selecionando := False;
+  end;
+end;
+
+procedure TfmIndex.selecionaCapituloBiblia(Sender: TObject);
+begin
+  if (biblia_selecionando) or (busBibliaCapitulo.ItemIndex < 0) then Exit;
+  biblia_selecionando := True;
+  try
+    DM.qrBIBLIA_CAPITULOS.Locate('CAPITULO', busBibliaCapitulo.ItemIndex+1, []);
+    DBCtrlGridBibliaCapituloClick(Sender);
+  finally
+    biblia_selecionando := False;
+  end;
+end;
+
+//Os dois combos sao bscbEditStyle, entao o operador pode digitar em vez de
+//escolher na lista, e ai o ItemIndex continua -1. Resolve pelo texto: exato
+//primeiro, depois por prefixo, que e como ele digita ("sal" -> Salmos).
+function TfmIndex.indiceDoTextoNaLista(lista: TStrings; const texto: string): Integer;
+var
+  i: Integer;
+  t: string;
+begin
+  Result := lista.IndexOf(texto);
+  if (Result >= 0) then Exit;
+  t := Trim(AnsiUpperCase(texto));
+  if (t = '') then Exit;
+  for i := 0 to lista.Count-1 do
+    if (Pos(t, AnsiUpperCase(lista[i])) = 1) then
+    begin
+      Result := i;
+      Exit;
+    end;
+end;
+
 procedure TfmIndex.busBibliaCapituloChange(Sender: TObject);
 begin
-  DM.qrBIBLIA_CAPITULOS.Locate('CAPITULO',(busBibliaCapitulo.ItemIndex+1),[]);
+  selecionaCapituloBiblia(Sender);
 end;
 
 procedure TfmIndex.busBibliaCapituloExit(Sender: TObject);
 begin
-  busBibliaCapitulo.Text := busBibliaCapitulo.Items[busBibliaCapitulo.ItemIndex];
-  DBCtrlGridBibliaCapituloClick(Sender);
+  if (busBibliaCapitulo.ItemIndex >= 0) then
+    busBibliaCapitulo.Text := busBibliaCapitulo.Items[busBibliaCapitulo.ItemIndex];
+  selecionaCapituloBiblia(Sender);
+end;
+
+//Enter no capitulo confirma e leva o foco para o versiculo, fechando a
+//sequencia livro -> capitulo -> versiculo sem tirar a mao do teclado.
+procedure TfmIndex.busBibliaCapituloKeyPress(Sender: TObject; var Key: Char);
+var
+  i: Integer;
+begin
+  if (Key <> #13) then Exit;
+  Key := #0;   //sem isto o combo apita
+
+  if (busBibliaCapitulo.ItemIndex < 0) then
+  begin
+    i := indiceDoTextoNaLista(busBibliaCapitulo.Items, busBibliaCapitulo.Text);
+    if (i < 0) then Exit;
+    busBibliaCapitulo.ItemIndex := i;   //dispara o OnChange, que ja seleciona
+  end
+  else
+    selecionaCapituloBiblia(Sender);
+
+  if (busBibliaVersiculo.CanFocus) then busBibliaVersiculo.SetFocus;
 end;
 
 procedure TfmIndex.busBibliaLivroChange(Sender: TObject);
 begin
-  DM.qrBIBLIA_LIVROS.Locate('ID',(busBibliaLivro.ItemIndex+1),[]);
+  selecionaLivroBiblia(Sender);
 end;
 
 procedure TfmIndex.busBibliaLivroExit(Sender: TObject);
 begin
-  busBibliaLivro.Text := busBibliaLivro.Items[busBibliaLivro.ItemIndex];
-  DBCtrlGridBibliaLivroClick(Sender);
+  if (busBibliaLivro.ItemIndex >= 0) then
+    busBibliaLivro.Text := busBibliaLivro.Items[busBibliaLivro.ItemIndex];
+  selecionaLivroBiblia(Sender);
+end;
+
+//Enter no livro confirma e leva o foco para o capitulo.
+procedure TfmIndex.busBibliaLivroKeyPress(Sender: TObject; var Key: Char);
+var
+  i: Integer;
+begin
+  if (Key <> #13) then Exit;
+  Key := #0;   //sem isto o combo apita
+
+  if (busBibliaLivro.ItemIndex < 0) then
+  begin
+    i := indiceDoTextoNaLista(busBibliaLivro.Items, busBibliaLivro.Text);
+    if (i < 0) then Exit;
+    busBibliaLivro.ItemIndex := i;   //dispara o OnChange, que ja seleciona
+  end
+  else
+    selecionaLivroBiblia(Sender);
+
+  if (busBibliaCapitulo.CanFocus) then busBibliaCapitulo.SetFocus;
 end;
 
 procedure TfmIndex.gridAlbAtDblClick(Sender: TObject);
@@ -13021,7 +13855,7 @@ var
 begin
   //Guarda para o clique que venha de outro caminho que não o botão: ver o
   //porquê em ajustaCopiaSelecionados.
-  if liturgiaAvulsaAberta then
+  if regrasDoDiaAberto.reconstroiDoPacote then
   begin
     Application.MessageBox(PChar(
       'Não é possível copiar itens da liturgia avulsa para outro dia.' + #13#10 +
@@ -14557,7 +15391,7 @@ end;
 //sincronização copia o arquivo para dentro do pacote.
 procedure TfmIndex.ajustaCopiaSelecionados;
 begin
-  btCopiaLitSel.Enabled := not liturgiaAvulsaAberta;
+  btCopiaLitSel.Enabled := not regrasDoDiaAberto.reconstroiDoPacote;
 
   if btCopiaLitSel.Enabled then
     btCopiaLitSel.Hint := ''
@@ -14587,10 +15421,59 @@ begin
 end;
 
 procedure TfmIndex.sTabSheet14Show(Sender: TObject);
+var
+  arq: string;
 begin
-  mmLiturgia.Lines.LoadFromFile(dir_dados + 'liturgia.ja');
+  arq := arquivoLiturgiaAtual;
+
+  if (arq = '') then
+  begin
+    mmLiturgia.Lines.Text := '[não há arquivo de liturgia em ' + dir_dados + ']';
+    Exit;
+  end;
+
+  //As duas primeiras linhas sao cabecalho DA GUIA, nao do arquivo: com dois
+  //arquivos possiveis, saber qual esta na tela e o ponto da correcao.
+  mmLiturgia.Lines.Text := '; arquivo lido: ' + arq + sLineBreak + sLineBreak +
+                           leTextoDeArquivo(arq);
 end;
 
+//Converter para JSON e o garanteLiturgiaEmJson, nao um conversor proprio: um
+//caminho de codigo so. Ele nao faz nada quando o JSON ja existe, que e
+//justamente o unico estado em que este botao nao tem o que fazer.
+//
+//Zera o conversaoLiturgiaFalhou antes: a desistencia da sessao existe para nao
+//avisar em laco a cada tecla, e quem aperta o botao esta PEDINDO a tentativa.
+procedure TfmIndex.btLitParaJsonClick(Sender: TObject);
+begin
+  if FileExists(caminhoLiturgiaJson) then
+  begin
+    Application.MessageBox('A liturgia já está no formato JSON.',
+                           TITULO, mb_ok + MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  if not FileExists(caminhoLiturgia) then
+  begin
+    Application.MessageBox('Não há arquivo de liturgia para converter.',
+                           TITULO, mb_ok + MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  conversaoLiturgiaFalhou := False;
+  garanteLiturgiaEmJson;
+
+  //Sem mensagem de sucesso propria: o garanteLiturgiaEmJson avisa quando
+  //falha, e o resultado aparece na propria guia.
+  LiturgiaCalendarClick(nil);
+  sTabSheet14Show(nil);
+end;
+
+procedure TfmIndex.btLitParaIniClick(Sender: TObject);
+begin
+  converteLiturgiaParaIni;
+  sTabSheet14Show(nil);
+end;
 procedure TfmIndex.sTabSheet15Show(Sender: TObject);
 var
   i: integer;
@@ -18332,17 +19215,16 @@ function TfmIndex.pastaInicialSeletorLiturgia: string;
 begin
   Result := '';
 
-  if (diaLiturgiaAberto = DIA_AVULSA) and
+  if regrasDoDiaAberto.seletorNaPastaDoPacote and
      DirectoryExists(pastaArquivosAvulsa) then
     Result := pastaArquivosAvulsa;
 end;
 
-//A guia Avulsa mora dentro do .llja. Serve ao fmLiturgia, que precisa saber
-//disso para não oferecer o que não cabe num pacote de arquivos -- o
-//diaLiturgiaAberto é private.
-function TfmIndex.liturgiaAvulsaAberta: Boolean;
+//As propriedades do dia aberto. Ver TRegrasDoDia: no lugar de espalhar
+//"este dia e o 8?", pergunta-se a propriedade.
+function TfmIndex.regrasDoDiaAberto: TRegrasDoDia;
 begin
-  Result := (diaLiturgiaAberto = DIA_AVULSA);
+  Result := RegrasDoDia(diaLiturgiaAberto);
 end;
 
 //Pasta onde os arquivos do pacote ficam depois de extraidos.
@@ -18387,9 +19269,9 @@ end;
 
 //Abre um pacote e poe o conteudo dele na guia Avulsa.
 //
-//sessao = True quando veio do Windows: o pacote e copiado para o dir_temp e
-//o guardado fica intocado. False quando o usuario importou: ai o guardado e
-//que e substituido.
+//sessao = True quando veio do Windows: a edicao vai para o PROPRIO arquivo
+//aberto e o guardado fica intocado. False quando o usuario importou: ai o
+//guardado e que e substituido.
 procedure TfmIndex.carregaPacoteAvulsa(const origem: string; sessao: Boolean);
 var
   alvo, texto, novoDir, nomeNaPasta: string;
@@ -18403,8 +19285,17 @@ var
   sobrou: Boolean;
   prog: TProgressoLongo;
 begin
+  //A SESSAO TRABALHA NO ARQUIVO QUE O WINDOWS MANDOU ABRIR, nao numa copia.
+  //
+  //Antes ele era copiado para o dir_temp, para o arquivo recebido ficar
+  //intocado -- e o efeito era o contrario do pretendido: o operador abria a
+  //liturgia que alguem mandou, organizava, fechava o programa, e o dir_temp
+  //ia embora levando o trabalho. Nada avisava.
+  //
+  //A outra metade do desenho continua: o pacote GUARDADO nao e tocado, entao
+  //ao fechar o programa a guia Avulsa volta a mostrar ele.
   if sessao
-    then alvo := IncludeTrailingPathDelimiter(dir_temp + 'liturgia') + 'sessao.llja'
+    then alvo := origem
     else alvo := caminhoLljaAvulsa;
 
   if not ForceDirectories(ExtractFilePath(alvo)) then
@@ -18539,6 +19430,25 @@ begin
   if avulsaPendente or sincronizandoAvulsa then
     Exit;
 
+  //SO QUANDO A GRAVACAO FOI NA AVULSA. Este pedido esta pendurado no
+  //gravaParamLote e no apagaParam, por onde passa TODA gravacao de
+  //liturgia -- de qualquer dia. Sem este filtro, acrescentar um item na
+  //quarta-feira regravava o .llja inteiro: num pacote com video isso e
+  //centenas de MB copiados por clique, com a janela de progresso
+  //aparecendo, e cada regravacao e uma chance a mais de o pacote ser
+  //danificado por um defeito no caminho de gravacao.
+  //
+  //O DIA E DECIDIDO AGORA, no pedido, e nao la na frente quando a mensagem
+  //for atendida: entre as duas coisas o operador pode ter trocado de dia, e
+  //ai a alteracao que ele acabou de fazer na Avulsa seria descartada.
+  //
+  //Gravacao de liturgia so alcanca o dia que esta aberto. A copia entre
+  //dias e a unica que escreve em outro, e ela so tem os dias 1..7 como
+  //destino -- entao nao ha caminho que grave na Avulsa com outro dia
+  //aberto, que seria o jeito de este filtro perder alteracao.
+  if (diaLiturgiaAberto <> DIA_AVULSA) then
+    Exit;
+
   avulsaPendente := True;
 
   //Sem janela ainda (gravação durante a criação do form) não há para onde
@@ -18626,7 +19536,7 @@ var
   nomes, origens, jaUsados, redesenha, faltando: TStringList;
   extraidos: TStringDynArray;
   i: Integer;
-  absoluto, nome, destino, temp, subitemNovo: string;
+  absoluto, nome, destino, temp, subitemNovo, manifesto: string;
   prog: TProgressoLongo;
 begin
   if sincronizandoAvulsa then
@@ -18641,10 +19551,11 @@ begin
   //um pacote, então só faltava o chão -- o resto da rotina grava o .llja
   //normalmente.
   //
-  //A GUARDA É O DIA 8 TER CONTEÚDO, e não é detalhe: o pedeSincronizaAvulsa
-  //é chamado em TODA gravação de liturgia, de qualquer dia -- não há filtro
-  //por dia em ponto nenhum do caminho. Sem conferir, editar a quarta-feira
-  //criaria um avulsa.llja vazio.
+  //A GUARDA É O DIA 8 TER CONTEÚDO, e ela NÃO virou redundância agora que o
+  //pedeSincronizaAvulsa filtra por dia: esta rotina também é chamada DIRETO,
+  //sem passar por aquele pedido -- do carregaPacoteAvulsa e do
+  //encerraSincronizaAvulsa --, e esses caminhos não veem o filtro. É por
+  //isso que a conferência de conteúdo fica aqui.
   //
   //Criar a partir de uma pasta de extração vazia é correto AQUI, e só aqui:
   //não havendo pacote, não há entrada nenhuma que se possa perder. Para o
@@ -18814,28 +19725,43 @@ begin
         origens.Add(extraidos[i]);
       end;
 
-      //Grava num temporário e troca: pacote pela metade seria pior que
-      //não ter gravado.
-      temp := pacoteAvulsaAtivo + '.tmp';
+      manifesto := lit.comoJson(True);
 
-      prog := TProgressoLongo.Create('Guardando a liturgia avulsa...');
-      try
-        gravaLlja(temp, lit.comoJson(True), nomes, origens, prog.anda);
-      finally
-        prog.Free;
-      end;
-
-      //SEM ramo de reserva. O que havia aqui apagava o pacote BOM e só
-      //então renomeava o temporário: um rename que falhasse deixava o
-      //operador sem nenhum dos dois. Falhando a troca, o pacote antigo
-      //continua valendo e o temporário é descartado -- perder a última
-      //alteração é muito melhor que perder o pacote.
-      if not MoveFileEx(PChar(temp), PChar(pacoteAvulsaAtivo),
-                        MOVEFILE_REPLACE_EXISTING) then
+      //O CAMINHO BARATO PRIMEIRO. Quase toda mexida na guia muda só o
+      //manifesto -- reordenar, renomear, trocar de cor, anotar --, e para
+      //isso o pacote é atualizado acrescentando ao fim, sem reescrever o
+      //que já está lá. Num pacote de 734 MB é a diferença entre ~5,4 s com
+      //janela de progresso e alguns milissegundos sem nada na tela.
+      //
+      //Recusando -- arquivo entrou ou saiu do pacote, lixo de trocas
+      //anteriores acumulado, teto do formato --, cai na regravação inteira
+      //de sempre, que é o caminho seguro e de quebra compacta o arquivo.
+      if not atualizaManifestoLlja(pacoteAvulsaAtivo, manifesto, nomes,
+                                   origens) then
       begin
-        DeleteFile(PChar(temp));
-        raise Exception.Create('Não foi possível gravar o pacote da ' +
-          'liturgia avulsa. A última alteração não foi guardada.');
+        //Grava num temporário e troca: pacote pela metade seria pior que
+        //não ter gravado.
+        temp := pacoteAvulsaAtivo + '.tmp';
+
+        prog := TProgressoLongo.Create('Guardando a liturgia avulsa...');
+        try
+          gravaLlja(temp, manifesto, nomes, origens, prog.anda);
+        finally
+          prog.Free;
+        end;
+
+        //SEM ramo de reserva. O que havia aqui apagava o pacote BOM e só
+        //então renomeava o temporário: um rename que falhasse deixava o
+        //operador sem nenhum dos dois. Falhando a troca, o pacote antigo
+        //continua valendo e o temporário é descartado -- perder a última
+        //alteração é muito melhor que perder o pacote.
+        if not MoveFileEx(PChar(temp), PChar(pacoteAvulsaAtivo),
+                          MOVEFILE_REPLACE_EXISTING) then
+        begin
+          DeleteFile(PChar(temp));
+          raise Exception.Create('Não foi possível gravar o pacote da ' +
+            'liturgia avulsa. A última alteração não foi guardada.');
+        end;
       end;
 
       //O item já foi desenhado antes desta sincronização -- o btAddClick
@@ -19214,8 +20140,8 @@ begin
     if not confirmaExportacaoLlja(avisos, pastas, semArquivo) then
       Exit;
 
-    //A Avulsa nao e dia da semana, entao nao ha data de culto para o nome.
-    if (dia = DIA_AVULSA) then
+    //Dia sem data de culto (a Avulsa) nao tem data para o nome.
+    if not RegrasDoDia(dia).temDataDeCulto then
       sugestao := 'Liturgia ' + NOMES_DIAS[dia] + '.llja'
     else
       sugestao := 'Liturgia ' + NOMES_DIAS[dia] + ' ' +

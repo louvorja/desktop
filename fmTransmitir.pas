@@ -2433,7 +2433,7 @@ procedure TfTransmitir.v2Media(ARequestInfo: TIdHTTPRequestInfo;
   AResponseInfo: TIdHTTPResponseInfo; const acao: string);
 var
   acaoPedida, arquivo: string;
-  ativo, tocando, ehYoutube: Boolean;
+  ativo, tocando, ehYoutube, fechou: Boolean;
   posicao, duracao, destino: Integer;
 begin
   acaoPedida := v2Acao(ARequestInfo);
@@ -2473,6 +2473,7 @@ begin
   end;
 
   ativo := False;
+  fechou := False;
   tocando := False;
   arquivo := '';
   posicao := 0;
@@ -2523,6 +2524,10 @@ begin
         end;
       end;
 
+      //Havia mídia e o close a encerrou: é sucesso, não falta de mídia
+      fechou := ativo and (acaoPedida = 'close') and
+        (not fmIndex.pnlPlayer.Visible);
+
       ativo := fmIndex.pnlPlayer.Visible;
       if ativo then
       begin
@@ -2545,6 +2550,13 @@ begin
     end, TIMEOUT_COMANDO) then
   begin
     respondeV2Ocupado(AResponseInfo, acao);
+    Exit;
+  end;
+
+  if fechou then
+  begin
+    respondeV2Ok(AResponseInfo, acao, 'MEDIA_CLOSED', 'Reprodução encerrada',
+      '"active":false');
     Exit;
   end;
 
